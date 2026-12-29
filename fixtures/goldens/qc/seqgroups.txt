@@ -1,0 +1,18 @@
+== Bones ==
+nodes
+  0 "root"  -1
+end
+== Bone Controllers ==
+== Body Parts ==
+$body studio "body"
+== Hitboxes ==
+== Attachments ==
+== Sequences ==
+$sequence "main" "main_1" fps 30 loop ACT_-1 0
+$sequence "grouped" "grouped_1" fps 15 ACT_-1 0
+== Sequence Groups ==
+$sequencegroup default
+== Textures ==
+//"seqgroups.bmp" (0)
+== Skin Families ==
+== Transitions ==

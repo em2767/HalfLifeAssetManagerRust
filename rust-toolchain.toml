@@ -1,0 +1,4 @@
+[toolchain]
+# Rune at the pinned rev requires Rust 1.99.1+.
+channel = "1.99.1"
+components = ["clippy", "rustfmt"]

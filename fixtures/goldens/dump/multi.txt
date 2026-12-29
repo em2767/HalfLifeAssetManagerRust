@@ -1,0 +1,151 @@
+ID Tag: IDST
+Version: 10
+Name: "multi.mdl"
+Length: 4248
+Has external texture file: No
+
+Eye Position: 0.000000 0.000000 0.000000
+Min: -4.000000 -4.000000 -4.000000
+Max: 4.000000 4.000000 4.000000
+Bounding Box Min: -5.000000 -5.000000 -5.000000
+Bounding Box Max: 5.000000 5.000000 5.000000
+Flags: 0
+
+Number of Bones: 2
+
+Bone 1 Name: "root"
+Bone 1 Parent: -1
+Bone 1 Flags: 0
+Bone 1 Bonecontroller: -1 -1 -1 -1 -1 -1
+Bone 1 Value: 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+Bone 1 Scale: 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+
+Bone 2 Name: "spine"
+Bone 2 Parent: 0
+Bone 2 Flags: 0
+Bone 2 Bonecontroller: -1 -1 -1 -1 -1 -1
+Bone 2 Value: 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+Bone 2 Scale: 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+
+Number of Bone Controllers: 1
+
+Bone Controller 1 Bone: 0
+Bone Controller 1 Type: 0
+Bone Controller 1 Start: -2.000000
+Bone Controller 1 End: 2.000000
+Bone Controller 1 Rest: 0
+Bone Controller 1 Index: 1
+
+Number of Hitboxes: 2
+
+Hitbox 1 Bone: 0
+Hitbox 1 Group: 0
+Hitbox 1 Bounding Box Min: -2.000000 -2.000000 -2.000000
+Hitbox 1 Bounding Box Max: 2.000000 2.000000 2.000000
+
+Hitbox 2 Bone: 1
+Hitbox 2 Group: 0
+Hitbox 2 Bounding Box Min: -1.000000 -1.000000 -1.000000
+Hitbox 2 Bounding Box Max: 1.000000 1.000000 1.000000
+
+Number of Sequences: 2
+
+Sequence 1 Label: "one"
+Sequence 1 Frames per sec: 24.000000
+Sequence 1 Flags: 1
+Sequence 1 Events: 2
+
+	Event 1 Frame: 0
+	Event 1 Event: 1000
+	Event 1 Options: a
+	Event 1 Type: 0
+
+	Event 2 Frame: 0
+	Event 2 Event: 1001
+	Event 2 Options: b
+	Event 2 Type: 2
+
+Sequence 2 Label: "two"
+Sequence 2 Frames per sec: 12.000000
+Sequence 2 Flags: 0
+Sequence 2 Events: 0
+
+Number of Sequence Groups: 1
+
+Sequence Group 1 Label: "default"
+
+Sequence Group 1 Name: ""
+
+Sequence Group 1 Data: 0
+
+Number of Textures: 2
+Texture Index: 2032
+Texture Data Index: 2200
+
+Texture 1 Name: "multi_a.bmp"
+Texture 1 Flags: 0
+Texture 1 Width: 16
+Texture 1 Height: 16
+Texture 1 Index: 2200
+
+Texture 2 Name: "multi_b.bmp"
+Texture 2 Flags: 8
+Texture 2 Width: 16
+Texture 2 Height: 16
+Texture 2 Index: 3224
+
+Number of Skin References: 2
+Number of Skin Families: 2
+
+Number of Body Parts: 2
+
+Body Part 1 Name: "upper"
+Body Part 1 Number of Models: 2
+Body Part 1 Base: 1
+Body Part 1 Model Index: 1384
+
+	Sub Model 1 Name: "upper_a"
+	Sub Model 1 Type: 0
+	Sub Model 1 Meshes: 1
+	Sub Model 1 Vertices: 3
+	Sub Model 1 Normals: 1
+	Sub Model 1 Deformation Groups: 0
+
+		Sub Model 1, Mesh 1 Total Triangles: 1
+		Sub Model 1, Mesh 1 Triangle Index: 1796
+		Sub Model 1, Mesh 1 Skin Reference: 0
+		Sub Model 1, Mesh 1 Total Normals: 0
+		Sub Model 1, Mesh 1 Normals Index: 0
+
+	Sub Model 2 Name: "upper_b"
+	Sub Model 2 Type: 0
+	Sub Model 2 Meshes: 1
+	Sub Model 2 Vertices: 3
+	Sub Model 2 Normals: 1
+	Sub Model 2 Deformation Groups: 0
+
+		Sub Model 2, Mesh 1 Total Triangles: 1
+		Sub Model 2, Mesh 1 Triangle Index: 1900
+		Sub Model 2, Mesh 1 Skin Reference: 1
+		Sub Model 2, Mesh 1 Total Normals: 0
+		Sub Model 2, Mesh 1 Normals Index: 0
+
+Body Part 2 Name: "lower"
+Body Part 2 Number of Models: 1
+Body Part 2 Base: 1
+Body Part 2 Model Index: 1608
+
+	Sub Model 1 Name: "lower_a"
+	Sub Model 1 Type: 0
+	Sub Model 1 Meshes: 1
+	Sub Model 1 Vertices: 3
+	Sub Model 1 Normals: 1
+	Sub Model 1 Deformation Groups: 0
+
+		Sub Model 1, Mesh 1 Total Triangles: 1
+		Sub Model 1, Mesh 1 Triangle Index: 2004
+		Sub Model 1, Mesh 1 Skin Reference: 0
+		Sub Model 1, Mesh 1 Total Normals: 0
+		Sub Model 1, Mesh 1 Normals Index: 0
+
+Number of Attachments: 0

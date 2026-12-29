@@ -1,0 +1,80 @@
+ID Tag: IDST
+Version: 10
+Name: "seqgroups.mdl"
+Length: 2236
+Has external texture file: No
+
+Eye Position: 0.000000 0.000000 0.000000
+Min: -4.000000 -4.000000 -4.000000
+Max: 4.000000 4.000000 4.000000
+Bounding Box Min: -5.000000 -5.000000 -5.000000
+Bounding Box Max: 5.000000 5.000000 5.000000
+Flags: 0
+
+Number of Bones: 1
+
+Bone 1 Name: "root"
+Bone 1 Parent: -1
+Bone 1 Flags: 0
+Bone 1 Bonecontroller: -1 -1 -1 -1 -1 -1
+Bone 1 Value: 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+Bone 1 Scale: 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000
+
+Number of Bone Controllers: 0
+
+Number of Hitboxes: 0
+
+Number of Sequences: 2
+
+Sequence 1 Label: "main"
+Sequence 1 Frames per sec: 30.000000
+Sequence 1 Flags: 1
+Sequence 1 Events: 0
+
+Sequence 2 Label: "grouped"
+Sequence 2 Frames per sec: 15.000000
+Sequence 2 Flags: 0
+Sequence 2 Events: 0
+
+Number of Sequence Groups: 1
+
+Sequence Group 1 Label: "default"
+
+Sequence Group 1 Name: ""
+
+Sequence Group 1 Data: 0
+
+Number of Textures: 1
+Texture Index: 1128
+Texture Data Index: 1212
+
+Texture 1 Name: "seqgroups.bmp"
+Texture 1 Flags: 0
+Texture 1 Width: 16
+Texture 1 Height: 16
+Texture 1 Index: 1212
+
+Number of Skin References: 1
+Number of Skin Families: 1
+
+Number of Body Parts: 1
+
+Body Part 1 Name: "body"
+Body Part 1 Number of Models: 1
+Body Part 1 Base: 1
+Body Part 1 Model Index: 912
+
+	Sub Model 1 Name: "body"
+	Sub Model 1 Type: 0
+	Sub Model 1 Meshes: 1
+	Sub Model 1 Vertices: 3
+	Sub Model 1 Normals: 1
+	Sub Model 1 Deformation Groups: 0
+
+		Sub Model 1, Mesh 1 Total Triangles: 1
+		Sub Model 1, Mesh 1 Triangle Index: 1100
+		Sub Model 1, Mesh 1 Skin Reference: 0
+		Sub Model 1, Mesh 1 Total Normals: 0
+		Sub Model 1, Mesh 1 Normals Index: 0
+
+Number of Attachments: 0

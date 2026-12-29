@@ -1,0 +1,12 @@
+/target/
+/.cache/
+/dist/
+*.pdb
+*.log
+*.tmp
+.vscode/
+.idea/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

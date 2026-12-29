@@ -1,0 +1,21 @@
+[package]
+name = "hlam"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "hlam"
+path = "src/main.rs"
+
+[dependencies]
+hlam-ui = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+rune-update = { workspace = true, features = ["win-install"] }
+
+[target.'cfg(windows)'.build-dependencies]
+rune-update = { workspace = true, features = ["win-resources"] }
+
+[lints]
+workspace = true

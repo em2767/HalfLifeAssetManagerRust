@@ -1,0 +1,36 @@
+== Bones ==
+nodes
+  0 "root"  -1
+  1 "spine"   0
+end
+== Bone Controllers ==
+$controller 1 "root"  -2 2
+== Body Parts ==
+$bodygroup upper
+{
+studio "upper_a"
+studio "upper_b"
+}
+$body studio "lower_a"
+== Hitboxes ==
+$hbox 0 "root" -2.00 -2.00 -2.00 2.00 2.00 2.00
+$hbox 0 "spine" -1.00 -1.00 -1.00 1.00 1.00 1.00
+== Attachments ==
+== Sequences ==
+$sequence "one" "one_1" fps 24 loop ACT_-1 0 {
+	{ event 1000 0 "a" }
+	{ event 1001 0 "b" }
+}
+$sequence "two" "two_1" fps 12 ACT_-1 0
+== Sequence Groups ==
+$sequencegroup default
+== Textures ==
+//"multi_a.bmp" (0)
+//"multi_b.bmp" (1)
+== Skin Families ==
+$texturegroup group1
+{
+{"multi_a.bmp" "multi_b.bmp"}
+{"multi_b.bmp" "multi_a.bmp"}
+}
+== Transitions ==

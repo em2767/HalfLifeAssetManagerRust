@@ -1,0 +1,67 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/hlam-core",
+    "crates/hlam-fs",
+    "crates/hlam-render",
+    "crates/hlam-assets",
+    "crates/hlam-app",
+    "crates/hlam-dock",
+    "crates/hlam-mcp",
+    "crates/hlam-ui",
+    "crates/hlam",
+    "crates/hlam-cli",
+    "xtask",
+]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+glam = "0.30"
+ron = "0.8"
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+proptest = "1"
+winreg = "0.55"
+serde_json = "1"
+base64 = "0.21"
+image = { version = "0.25.10", default-features = false, features = ["png", "bmp", "jpeg", "webp"] }
+
+hlam-core = { path = "crates/hlam-core" }
+hlam-fs = { path = "crates/hlam-fs" }
+hlam-render = { path = "crates/hlam-render" }
+hlam-assets = { path = "crates/hlam-assets" }
+hlam-app = { path = "crates/hlam-app" }
+hlam-dock = { path = "crates/hlam-dock" }
+hlam-mcp = { path = "crates/hlam-mcp" }
+hlam-ui = { path = "crates/hlam-ui" }
+
+# Pin Rune by exact `dev` rev; bumping it is a deliberate change.
+rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", features = ["native-file-dialog"] }
+# Rune's own GPU facade (same rev): device, pipelines and command encoding for custom compositors.
+rune-gpu = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
+# Rune's WGSL validator/translator, for shader tests only.
+rune-wgsl = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
+rune-wgsl-gpu = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
+rune-update = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false }
+pollster = "0.4"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+dbg_macro = "deny"
+
+# Fast agent/dev loop: no debuginfo at all (also keeps MSVC PDBs below the linker limit
+# after enabling Rune's native-file-dialog stack).
+[profile.dev]
+debug = 0
+
+[profile.dev.package."*"]
+debug = 0
+opt-level = 0

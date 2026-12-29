@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-test:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Linux build and runtime libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libasound2-dev libx11-6 libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 mesa-vulkan-drivers
+
+      - name: Install Rust toolchain (rust-toolchain.toml)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.99.1"
+          components: rustfmt, clippy
+
+      - name: Cache cargo and target
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace
+
+      - name: Build app
+        run: cargo build -p hlam
+
+      - name: Goldens (dump, qc, bones, roundtrip) against Rust tools
+        run: |
+          cargo xtask goldens --check dump
+          cargo xtask goldens --check qc
+          cargo xtask goldens --check bones
+          cargo xtask goldens --check roundtrip
+
+      - name: Diff-visual references
+        run: cargo xtask diff-visual --set all
+
+      - name: Headless Rune snapshot
+        run: cargo run -p hlam -- --snap target/ci-boot.png --tree target/ci-boot.json
+
+      - name: Upload headless artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: headless-${{ matrix.os }}
+          path: |
+            target/ci-boot.png
+            target/ci-boot.json
+          if-no-files-found: error

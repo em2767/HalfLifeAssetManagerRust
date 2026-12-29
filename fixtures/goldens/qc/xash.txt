@@ -1,0 +1,20 @@
+== Bones ==
+nodes
+  0 "root"  -1
+end
+== Bone Controllers ==
+== Body Parts ==
+$body studio "body"
+== Hitboxes ==
+$hbox 0 "root" -1.00 -1.00 -1.00 1.00 1.00 1.00
+== Attachments ==
+== Sequences ==
+$sequence "xseq" "xseq_1" fps 20 loop ACT_0 1 {
+	{ event 5000 0 "xash" }
+}
+== Sequence Groups ==
+$sequencegroup default
+== Textures ==
+//"xash.bmp" (0)
+== Skin Families ==
+== Transitions ==

@@ -1,0 +1,11 @@
+[bundle]
+package = "hlam"
+bin = "hlam"
+name = "Half-Life Asset Manager"
+id = "com.eme22.hlam"
+version = "1.0.0"
+build_version = "1.0.0"
+icon = "distribution/hlam-icon.png"
+category = "Graphics;3DGraphics;"
+publisher = "CN=eme22"
+copyright = "eme22"

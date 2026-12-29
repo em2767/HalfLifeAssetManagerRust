@@ -1,0 +1,23 @@
+[package]
+name = "hlam-ui"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+hlam-app = { workspace = true }
+hlam-assets = { workspace = true }
+hlam-core = { workspace = true }
+hlam-dock = { workspace = true }
+hlam-fs = { workspace = true }
+hlam-mcp = { workspace = true }
+hlam-render = { workspace = true }
+rune = { workspace = true }
+rune-gpu = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+rune-wgsl = { workspace = true }
+
+[lints]
+workspace = true

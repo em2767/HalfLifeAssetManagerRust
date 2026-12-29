@@ -1,0 +1,22 @@
+== Bones ==
+nodes
+  0 "root"  -1
+end
+== Bone Controllers ==
+$controller 0 "root"  0 1
+== Body Parts ==
+$body studio "body"
+== Hitboxes ==
+$hbox 1 "root" -1.00 -2.00 -3.00 1.00 2.00 3.00
+== Attachments ==
+$attachment 0 "root" 1.00 2.00 3.00
+== Sequences ==
+$sequence "idle" "idle_1" fps 30 loop ACT_0 1 {
+	{ event 5001 1 "empty" }
+}
+== Sequence Groups ==
+$sequencegroup default
+== Textures ==
+//"basic.bmp" (0)
+== Skin Families ==
+== Transitions ==

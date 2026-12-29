@@ -1,0 +1,21 @@
+[package]
+name = "hlam-mcp"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+name = "hlam_mcp"
+path = "src/lib.rs"
+
+[dependencies]
+base64 = { workspace = true }
+glam = { workspace = true }
+hlam-app = { workspace = true }
+hlam-assets = { workspace = true }
+hlam-core = { workspace = true }
+hlam-render = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,153 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  RUNE_REV: fe9b5cfd5409a32d66958d3ecad4645197ae2c75
+
+jobs:
+  windows:
+    name: Windows installer and portable zip
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Rust toolchain (rust-toolchain.toml)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.99.1"
+
+      - name: Cache cargo and target
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+
+      - name: Build pinned rune CLI
+        shell: pwsh
+        run: |
+          cargo install rune-cli --git https://github.com/anomalyco/rune --rev $env:RUNE_REV --root target/rune-cli --locked
+          $rune = (Resolve-Path "target/rune-cli/bin/rune.exe").Path
+          "RUNE_BIN=$rune" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Build and package Windows artifacts
+        shell: pwsh
+        run: ./distribution/build-windows.ps1
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: hlam-windows
+          path: |
+            dist/windows/hlam-windows-x86_64.zip
+            dist/windows/hlam-windows-x86_64-setup.exe
+            dist/windows/hlam.bundle.json
+            dist/windows/SHA256SUMS.txt
+          if-no-files-found: error
+
+  linux:
+    name: Linux deb, tar.gz and AppImage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Linux build and runtime libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libasound2-dev libx11-6 libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 mesa-vulkan-drivers
+
+      - name: Install Rust toolchain (rust-toolchain.toml)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.99.1"
+
+      - name: Cache cargo and target
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+
+      - name: Build pinned rune CLI
+        run: |
+          cargo install rune-cli --git https://github.com/anomalyco/rune --rev "$RUNE_REV" --root target/rune-cli --locked
+          echo "RUNE_BIN=$PWD/target/rune-cli/bin/rune" >> "$GITHUB_ENV"
+
+      - name: Fetch appimagetool
+        run: |
+          mkdir -p target/tools
+          curl -fsSL -o target/tools/appimagetool \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x target/tools/appimagetool
+          (cd target/tools && ./appimagetool --appimage-extract >/dev/null)
+          echo "APPIMAGETOOL=$PWD/target/tools/squashfs-root/AppRun" >> "$GITHUB_ENV"
+
+      - name: Build and package Linux artifacts
+        env:
+          FORMATS: tar-gz,deb,appimage
+        run: bash ./distribution/build-linux.sh
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: hlam-linux
+          path: |
+            dist/linux/hlam-linux-x86_64.tar.gz
+            dist/linux/*.deb
+            dist/linux/hlam-linux-x86_64.AppImage
+            dist/linux/hlam.bundle.json
+            dist/linux/SHA256SUMS.txt
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: [windows, linux]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v7
+        with:
+          path: dist
+
+      - name: Prepare release assets
+        run: |
+          mkdir -p release-assets
+          cp dist/hlam-windows/hlam-windows-x86_64.zip \
+            dist/hlam-windows/hlam-windows-x86_64-setup.exe \
+            dist/hlam-linux/hlam-linux-x86_64.tar.gz \
+            dist/hlam-linux/hlam_1.0.0_amd64.deb \
+            dist/hlam-linux/hlam-linux-x86_64.AppImage \
+            release-assets/
+          cp dist/hlam-windows/hlam.bundle.json release-assets/hlam-windows.bundle.json
+          cp dist/hlam-linux/hlam.bundle.json release-assets/hlam-linux.bundle.json
+          (cd release-assets && sha256sum \
+            hlam-windows-x86_64.zip \
+            hlam-windows-x86_64-setup.exe \
+            hlam-linux-x86_64.tar.gz \
+            hlam_1.0.0_amd64.deb \
+            hlam-linux-x86_64.AppImage \
+            hlam-windows.bundle.json \
+            hlam-linux.bundle.json > SHA256SUMS.txt)
+          cat release-assets/SHA256SUMS.txt
+
+      - name: Remove existing release for tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release delete "$GITHUB_REF_NAME" --yes || true
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --title "Half-Life Asset Manager ${GITHUB_REF_NAME#v}" \
+            --notes-file docs/RELEASE_NOTES.md \
+            release-assets/*

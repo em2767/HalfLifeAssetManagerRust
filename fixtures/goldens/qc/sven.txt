@@ -1,0 +1,17 @@
+== Bones ==
+nodes
+  0 "root"  -1
+end
+== Bone Controllers ==
+== Body Parts ==
+$body studio "body"
+== Hitboxes ==
+== Attachments ==
+== Sequences ==
+== Sequence Groups ==
+$sequencegroup default
+== Textures ==
+//"sven.bmp" (0)
+$texrendermode "sven.bmp" fullbright
+== Skin Families ==
+== Transitions ==

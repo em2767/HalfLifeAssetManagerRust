@@ -1,0 +1,15 @@
+[package]
+name = "hlam-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+glam = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+
+[lints]
+workspace = true
