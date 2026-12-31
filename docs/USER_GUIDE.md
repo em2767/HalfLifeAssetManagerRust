@@ -164,8 +164,9 @@ registry or user-profile data is written by the application.
 
 Known gaps:
 
-- Sequence sound events are decoded and mixed by the audio engine, but the live timeline poll
-  does not yet trigger audio playback in the UI (headless tests use the dummy backend).
+- Sequence sound events play during timeline playback for events whose id is in the configured
+  sound event ids and whose options name a sound file under the game's `sound/` directory. The
+  cpal backend requires an F32 output format; without a usable output device audio is silent.
 - Procedural IK/jiggle solvers are ported only for the data present in current fixtures
   (empty IK rules, zero jiggle).
 - Dock panels are docked splits/tabs; native floating OS windows are not provided in v1.

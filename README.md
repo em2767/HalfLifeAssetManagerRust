@@ -62,7 +62,7 @@ Prebuilt packages are attached to [GitHub Releases](../../releases):
     `half-life-asset-manager` URL scheme).
   - `hlam-windows-x86_64.zip` - portable archive; extract and run `hlam.exe`.
 - **Linux x86_64**
-  - `hlam_1.0.0_amd64.deb` - Debian package with desktop entry and icon.
+  - `hlam_1.0.1_amd64.deb` - Debian package with desktop entry and icon.
   - `hlam-linux-x86_64.tar.gz` - portable archive.
   - `hlam-linux-x86_64.AppImage` - single-file bundle.
 
@@ -72,7 +72,7 @@ Checksums and bundle receipts (`SHA256SUMS.txt`, `hlam.bundle.json`) are publish
 release.
 
 See the [User Guide](docs/USER_GUIDE.md) for installation details, configuration paths and known
-limitations, and [Release Notes](docs/RELEASE_NOTES.md) for the 1.0.0 summary.
+limitations, and [Release Notes](docs/RELEASE_NOTES.md) for the 1.0.1 summary.
 
 ## Quick start
 
@@ -179,7 +179,7 @@ zip, Linux `.deb`, tar.gz and optional AppImage. See
 - [User Guide](docs/USER_GUIDE.md) - installation, interface, editing, configuration and limits.
 - [MCP and CLI Reference](docs/MCP.md) - direct commands, MCP setup, tools, resources and
   security model.
-- [Release Notes](docs/RELEASE_NOTES.md) - what is included in version 1.0.0.
+- [Release Notes](docs/RELEASE_NOTES.md) - what is included in version 1.0.1.
 - [Distribution Guide](distribution/README.md) - packaging scripts and artifacts.
 
 ## License and credits

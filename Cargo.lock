@@ -443,7 +443,7 @@ checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 
 [[package]]
 name = "hlam"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "hlam-ui",
  "rune-update",
@@ -451,7 +451,7 @@ dependencies = [
 
 [[package]]
 name = "hlam-app"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "glam",
  "hlam-assets",
@@ -465,7 +465,7 @@ dependencies = [
 
 [[package]]
 name = "hlam-assets"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "cpal",
  "glam",
@@ -476,7 +476,7 @@ dependencies = [
 
 [[package]]
 name = "hlam-cli"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "base64",
  "hlam-app",
@@ -486,7 +486,7 @@ dependencies = [
 
 [[package]]
 name = "hlam-core"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "glam",
  "proptest",
@@ -495,11 +495,11 @@ dependencies = [
 
 [[package]]
 name = "hlam-dock"
-version = "1.0.0"
+version = "1.0.1"
 
 [[package]]
 name = "hlam-fs"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "thiserror 2.0.24",
  "winreg",
@@ -507,7 +507,7 @@ dependencies = [
 
 [[package]]
 name = "hlam-mcp"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "base64",
  "glam",
@@ -520,7 +520,7 @@ dependencies = [
 
 [[package]]
 name = "hlam-render"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "glam",
  "hlam-core",
@@ -533,7 +533,7 @@ dependencies = [
 
 [[package]]
 name = "hlam-ui"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "hlam-app",
  "hlam-assets",

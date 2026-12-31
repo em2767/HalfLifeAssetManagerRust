@@ -1,5 +1,6 @@
 //! Rune shell: AppState wiring, menus, asset tabs, controls bar, docks and viewport.
 
+mod audio;
 mod color_picker;
 mod control;
 mod dialogs;
@@ -87,6 +88,7 @@ impl MoveKeys {
 
 pub struct ShellState {
     pub app: AppState,
+    pub audio: audio::ShellAudio,
     pub dock: DockState,
     pub handle: Option<AppHandle<ShellState>>,
     pub status: String,
@@ -134,6 +136,7 @@ impl Default for ShellState {
     fn default() -> Self {
         Self {
             app: AppState::new(),
+            audio: audio::ShellAudio::new(),
             dock: DockState::reset(),
             handle: None,
             status: "Ready - open a StudioModel".to_string(),
@@ -462,6 +465,7 @@ fn poll(s: &mut ShellState, t: f64, tx: &mut Tx) -> bool {
         .app
         .active_asset()
         .is_some_and(|asset| asset.entity.play_sequence);
+    s.audio.drive(&s.app);
     if dt > 0.0 {
         let before = s.app.frame_key;
         s.app.tick(dt as f32);
@@ -508,6 +512,10 @@ impl ShellState {
         };
         self.app
             .log_message(LogLevel::Info, format!("Configuration source: {source:?}"));
+        self.app.log_message(
+            LogLevel::Info,
+            format!("Audio backend: {}", self.audio.engine.backend_name()),
+        );
         self.dialog = None;
         self.options = None;
         self.wizard = None;
@@ -2089,5 +2097,108 @@ mod tests {
         assert!(asset.background.image.is_none());
         assert!(asset.background.error.is_none());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ui_loop_sends_sequence_events_to_audio_backend() {
+        use std::sync::Mutex;
+
+        use hlam_assets::audio::{AudioBackend, AudioEngine, DummyBackend, SoundRequest};
+
+        struct SharedBackend(Arc<Mutex<DummyBackend>>);
+        impl AudioBackend for SharedBackend {
+            fn play(&mut self, request: SoundRequest) {
+                self.0.lock().unwrap().play(request);
+            }
+            fn stop_all(&mut self) {
+                self.0.lock().unwrap().stop_all();
+            }
+            fn set_volume(&mut self, volume: f32) {
+                self.0.lock().unwrap().set_volume(volume);
+            }
+            fn set_muted(&mut self, muted: bool) {
+                self.0.lock().unwrap().set_muted(muted);
+            }
+            fn backend_name(&self) -> &'static str {
+                "shared-dummy"
+            }
+        }
+
+        let backend = Arc::new(Mutex::new(DummyBackend::default()));
+        let mut state = ShellState {
+            audio: super::audio::ShellAudio::with_engine(AudioEngine::new(SharedBackend(
+                Arc::clone(&backend),
+            ))),
+            ..ShellState::default()
+        };
+        assert!(state.open_path(fixture("multi")));
+        {
+            let asset = state.app.active_asset_mut().unwrap();
+            asset.entity.sequence = 0;
+            asset.entity.frame = 0.0;
+            asset.entity.play_sequence = true;
+            // The fixture sequence is one frame long, so disable looping to avoid firing its
+            // frame-0 events again on every wrap.
+            asset.entity.looping = false;
+        }
+        let env = rune::Env::new(true, 1.0);
+        let mut rt = Runtime::new(state, view, (1280.0, 800.0), env);
+        rt.poll = Some(poll);
+        rt.frame(0.0);
+        rt.frame(0.1);
+
+        // Sequence "one" of the multi fixture has events 1000 "a" and 1001 "b" at frame 0.
+        let played = backend.lock().unwrap().played.clone();
+        assert_eq!(
+            played
+                .iter()
+                .map(|request| (request.event_id, request.options.as_str()))
+                .collect::<Vec<_>>(),
+            vec![(1000, "a"), (1001, "b")]
+        );
+
+        // Advancing through the same frames must not send the events again.
+        rt.frame(0.2);
+        rt.frame(0.3);
+        assert_eq!(backend.lock().unwrap().played.len(), 2);
+
+        // With audio playback disabled in Options, the loop sends nothing even though the
+        // sequence restarts and the looping wrap re-crosses the frame-0 events.
+        rt.update(|s, _| {
+            s.app.settings.enable_audio_playback = false;
+            if let Some(asset) = s.app.active_asset_mut() {
+                asset.set_sequence(0);
+                asset.entity.looping = true;
+                asset.entity.play_sequence = true;
+            }
+        });
+        rt.frame(0.4);
+        // Muting the dummy backend clears its history; no new events may arrive.
+        assert!(backend.lock().unwrap().played.is_empty());
+
+        // Re-enabling playback in Options sends the events again when the animation resumes.
+        rt.update(|s, _| {
+            s.app.settings.enable_audio_playback = true;
+            if let Some(asset) = s.app.active_asset_mut() {
+                asset.set_sequence(0);
+                asset.entity.looping = false;
+                asset.entity.play_sequence = false;
+            }
+        });
+        rt.frame(0.5);
+        rt.update(|s, _| {
+            if let Some(asset) = s.app.active_asset_mut() {
+                asset.entity.play_sequence = true;
+            }
+        });
+        rt.frame(0.6);
+        let resumed = backend.lock().unwrap().played.clone();
+        assert_eq!(
+            resumed
+                .iter()
+                .map(|request| (request.event_id, request.options.as_str()))
+                .collect::<Vec<_>>(),
+            vec![(1000, "a"), (1001, "b")]
+        );
     }
 }

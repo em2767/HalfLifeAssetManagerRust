@@ -44,6 +44,11 @@ pub trait AudioBackend {
     fn set_volume(&mut self, volume: f32);
     fn set_muted(&mut self, muted: bool);
     fn backend_name(&self) -> &'static str;
+    /// Registers a decoded sound for an event id and its options string. Backends that do not
+    /// keep a sound bank can ignore this.
+    fn register_sound(&mut self, _event_id: i32, _options: &str, _sound: &DecodedSound) {}
+    /// Drops every registered sound.
+    fn clear_sounds(&mut self) {}
 }
 
 /// Deterministic backend used by tests and headless flows.
@@ -237,7 +242,7 @@ fn mix_frame(state: &mut CpalState) -> f32 {
 pub struct CpalBackend {
     _stream: cpal::Stream,
     state: Arc<Mutex<CpalState>>,
-    bank: HashMap<i32, Arc<Vec<f32>>>,
+    bank: HashMap<(i32, String), Arc<Vec<f32>>>,
     sample_rate: u32,
 }
 
@@ -300,10 +305,6 @@ impl CpalBackend {
         self.sample_rate
     }
 
-    pub fn register_sound(&mut self, event_id: i32, sound: &DecodedSound) {
-        self.bank.insert(event_id, Arc::new(sound.mono()));
-    }
-
     pub fn active_voices(&self) -> usize {
         self.state
             .lock()
@@ -313,8 +314,20 @@ impl CpalBackend {
 }
 
 impl AudioBackend for CpalBackend {
+    fn register_sound(&mut self, event_id: i32, options: &str, sound: &DecodedSound) {
+        self.bank
+            .insert((event_id, options.to_string()), Arc::new(sound.mono()));
+    }
+
+    fn clear_sounds(&mut self) {
+        self.bank.clear();
+    }
+
     fn play(&mut self, request: SoundRequest) {
-        if let Some(samples) = self.bank.get(&request.event_id).cloned()
+        if let Some(samples) = self
+            .bank
+            .get(&(request.event_id, request.options.clone()))
+            .cloned()
             && let Ok(mut state) = self.state.lock()
             && !state.muted
         {
@@ -353,7 +366,7 @@ impl AudioBackend for CpalBackend {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct AudioSettings {
     pub enabled: bool,
     pub play_sounds: bool,
