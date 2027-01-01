@@ -464,6 +464,7 @@ mod tests {
             id: AssetId(0),
             path: PathBuf::from("controller-test.mdl"),
             editable,
+            original_bones: Vec::new(),
             entity: EntityState::default(),
             scene: SceneState::default(),
             background: BackgroundState::default(),

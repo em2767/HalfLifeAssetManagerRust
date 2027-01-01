@@ -13,14 +13,78 @@ use hlam_assets::validate::{
     validate_attachment_name, validate_bone_name, validate_model_name, validate_texture_name,
 };
 use hlam_assets::{ModelCommand, SequenceProps};
-use hlam_core::editable::{StudioAttachment, StudioHitbox, StudioSequenceEvent, StudioTextureData};
+use hlam_core::editable::{
+    EditableStudioModel, StudioAttachment, StudioBone, StudioHitbox, StudioSequenceEvent,
+    StudioTextureData,
+};
 use hlam_core::flags::STUDIO_MAX_EVENT_OPTIONS_LENGTH;
 use hlam_core::ids::{BoneControllerId, BoneId};
 use hlam_core::validators::{ValidationState, validate_byte_length};
 use hlam_render::RenderImage;
-use rune::{FileDialogOptions, TextEdit, Tx};
+use rune::{FileDialogOptions, Phase, TextEdit, Tx};
 
-use super::ShellState;
+use super::{BoneDragState, ShellState};
+
+/// Editable bone axis fields: (field key, axis index 0..6, edits scale instead of value).
+pub(super) const BONE_AXIS_FIELDS: [(&str, usize, bool); 12] = [
+    ("bone_pos_x", 0, false),
+    ("bone_pos_y", 1, false),
+    ("bone_pos_z", 2, false),
+    ("bone_rot_x", 3, false),
+    ("bone_rot_y", 4, false),
+    ("bone_rot_z", 5, false),
+    ("bone_rot_scale_x", 3, true),
+    ("bone_rot_scale_y", 4, true),
+    ("bone_rot_scale_z", 5, true),
+    ("bone_pos_scale_x", 0, true),
+    ("bone_pos_scale_y", 1, true),
+    ("bone_pos_scale_z", 2, true),
+];
+
+pub(super) fn bone_axis_field(key: &str) -> Option<(usize, bool)> {
+    BONE_AXIS_FIELDS
+        .iter()
+        .find(|(name, _, _)| *name == key)
+        .map(|(_, axis, use_scale)| (*axis, *use_scale))
+}
+
+pub(super) fn is_bone_field(key: &str) -> bool {
+    matches!(key, "bone_name" | "bone_flags" | "bone_parent") || bone_axis_field(key).is_some()
+}
+
+fn bone_axis_field_key(axis: usize, use_scale: bool) -> Option<&'static str> {
+    BONE_AXIS_FIELDS
+        .iter()
+        .find(|(_, candidate_axis, candidate_scale)| {
+            *candidate_axis == axis && *candidate_scale == use_scale
+        })
+        .map(|(name, _, _)| *name)
+}
+
+pub(super) fn bone_axis_label(axis: usize, use_scale: bool) -> &'static str {
+    match (axis, use_scale) {
+        (0, false) => "Position X",
+        (1, false) => "Position Y",
+        (2, false) => "Position Z",
+        (3, false) => "Rotation X",
+        (4, false) => "Rotation Y",
+        (5, false) => "Rotation Z",
+        (3, true) => "Rotation Scale X",
+        (4, true) => "Rotation Scale Y",
+        (5, true) => "Rotation Scale Z",
+        (0, true) => "Position Scale X",
+        (1, true) => "Position Scale Y",
+        _ => "Position Scale Z",
+    }
+}
+
+pub(super) fn format_bone_value(value: f32) -> String {
+    if value == 0.0 {
+        "0".to_string()
+    } else {
+        format!("{value}")
+    }
+}
 
 pub(crate) const FIELD_KEYS: &[&str] = &[
     "eye",
@@ -44,6 +108,18 @@ pub(crate) const FIELD_KEYS: &[&str] = &[
     "bone_name",
     "bone_flags",
     "bone_parent",
+    "bone_pos_x",
+    "bone_pos_y",
+    "bone_pos_z",
+    "bone_rot_x",
+    "bone_rot_y",
+    "bone_rot_z",
+    "bone_rot_scale_x",
+    "bone_rot_scale_y",
+    "bone_rot_scale_z",
+    "bone_pos_scale_x",
+    "bone_pos_scale_y",
+    "bone_pos_scale_z",
     "attach_name",
     "attach_bone",
     "attach_origin",
@@ -99,6 +175,7 @@ pub(crate) const FIELD_KEYS: &[&str] = &[
     "wizard_exe",
     "wizard_base",
     "file_browser_path",
+    "timeline_speed",
     "uv_image_size",
     "uv_line_width",
 ];
@@ -143,19 +220,24 @@ impl ShellState {
     }
 
     pub fn clear_field_key(&mut self, key: &str) {
-        self.clear_field(key);
-        self.status = format!("Cleared {key}");
+        if is_bone_field(key) {
+            self.sync_bone_fields();
+        } else {
+            self.clear_field(key);
+        }
     }
 
     pub(super) fn fail_field(&mut self, key: &str, message: String) {
         self.field_errors.insert(key.to_string(), message.clone());
-        self.status = format!("Error: {message}");
         self.app.log_message(LogLevel::Warning, message);
     }
 
-    fn succeed_field(&mut self, key: &str, message: impl Into<String>) {
-        self.clear_field(key);
-        self.status = message.into();
+    fn succeed_field(&mut self, key: &str) {
+        if is_bone_field(key) {
+            self.sync_bone_fields();
+        } else {
+            self.clear_field(key);
+        }
         self.refresh_menus();
     }
 
@@ -163,7 +245,7 @@ impl ShellState {
         let id = self.app.active_id()?;
         let label = command.label();
         if self.app.apply_command(id, command) {
-            self.status = format!("Edited: {label}");
+            self.sync_bone_fields();
             self.refresh_menus();
             Some(label)
         } else {
@@ -173,29 +255,21 @@ impl ShellState {
 
     pub fn undo_active(&mut self) {
         let Some(id) = self.app.active_id() else {
-            self.status = "Nothing to undo".to_string();
             return;
         };
-        match self.app.undo(id) {
-            Some(label) => {
-                self.status = format!("Undo: {label}");
-                self.refresh_menus();
-            }
-            None => self.status = "Nothing to undo".to_string(),
+        if self.app.undo(id).is_some() {
+            self.sync_bone_fields();
+            self.refresh_menus();
         }
     }
 
     pub fn redo_active(&mut self) {
         let Some(id) = self.app.active_id() else {
-            self.status = "Nothing to redo".to_string();
             return;
         };
-        match self.app.redo(id) {
-            Some(label) => {
-                self.status = format!("Redo: {label}");
-                self.refresh_menus();
-            }
-            None => self.status = "Nothing to redo".to_string(),
+        if self.app.redo(id).is_some() {
+            self.sync_bone_fields();
+            self.refresh_menus();
         }
     }
 
@@ -203,8 +277,7 @@ impl ShellState {
         let text = self.field_text(key);
         if let Some(result) = super::color_picker::apply_color_picker_field(self, key, &text) {
             match result {
-                Ok(message) => {
-                    self.status = message;
+                Ok(_) => {
                     self.refresh_menus();
                 }
                 Err(message) => self.fail_field(key, message),
@@ -215,9 +288,8 @@ impl ShellState {
             .or_else(|| super::dialogs::apply_uv_field(self, key, &text))
         {
             match result {
-                Ok(message) => {
+                Ok(_) => {
                     self.clear_field(key);
-                    self.status = message;
                     self.refresh_menus();
                 }
                 Err(message) => self.fail_field(key, message),
@@ -231,6 +303,8 @@ impl ShellState {
             }
             "pose_value" => Some(self.apply_pose_text(&text)),
             "camera_fov" => Some(self.apply_camera_fov_text(&text)),
+            "timeline_speed" => Some(self.apply_timeline_speed_text(&text)),
+            key if bone_axis_field(key).is_some() => Some(self.apply_bone_axis_text(key, &text)),
             "light_direction" | "light_color" | "light_ambient" | "light_shade" | "light_pitch"
             | "light_yaw" | "transform_origin" | "transform_angles" | "transform_scale"
             | "ground_length" | "ground_origin" | "ground_alpha" | "ground_color"
@@ -240,9 +314,12 @@ impl ShellState {
         };
         if let Some(result) = direct {
             match result {
-                Ok(message) => {
-                    self.clear_field(key);
-                    self.status = message;
+                Ok(_) => {
+                    if is_bone_field(key) {
+                        self.sync_bone_fields();
+                    } else {
+                        self.clear_field(key);
+                    }
                     self.refresh_menus();
                 }
                 Err(message) => self.fail_field(key, message),
@@ -461,21 +538,13 @@ impl ShellState {
                 }
                 "bone_parent" => {
                     let index = self.selected_bone;
-                    let parent =
-                        parse_i32_in_range(&text, -1, model.bones.len() as i32 - 1, "Bone parent")?;
-                    if parent == index as i32 {
-                        return Err("Bone cannot be its own parent".to_string());
-                    }
+                    let parent = parse_bone_parent(model, index, &text)?;
                     let mut bone = model
                         .bones
                         .get(index)
                         .cloned()
                         .ok_or_else(|| "No bone selected".to_string())?;
-                    bone.parent = if parent < 0 {
-                        None
-                    } else {
-                        Some(BoneId(parent as usize))
-                    };
+                    bone.parent = parent;
                     ModelCommand::change_bone(model, index, bone)
                         .ok_or_else(|| "No bone selected".to_string())?
                 }
@@ -672,10 +741,8 @@ impl ShellState {
         match result {
             Ok(command) => {
                 if let Some(id) = self.app.active_id() {
-                    let label = command.label();
                     if self.app.apply_command(id, command) {
-                        let _ = id;
-                        self.succeed_field(key, format!("Edited: {label}"));
+                        self.succeed_field(key);
                     } else {
                         self.fail_field(key, "No active asset".to_string());
                     }
@@ -702,10 +769,10 @@ impl ShellState {
                     asset.background.error = None;
                 }
                 self.bump_frame();
-                self.status = format!(
+                self.notify(format!(
                     "Background image loaded: {} ({width}x{height})",
                     path.display()
-                );
+                ));
                 self.refresh_menus();
                 Ok(())
             }
@@ -713,7 +780,7 @@ impl ShellState {
                 if let Some(asset) = self.app.asset_mut(id) {
                     asset.background.error = Some(err.clone());
                 }
-                self.status = format!("Background image error: {err}");
+                self.notify_error(format!("Background image error: {err}"));
                 Err(err)
             }
         }
@@ -750,17 +817,11 @@ impl ShellState {
             asset.background.show_background = true;
         }
         self.bump_frame();
-        self.status = "Cleared background image".to_string();
     }
 
     pub fn toggle_background_show(&mut self) {
         if let Some(asset) = self.app.active_asset_mut() {
             asset.background.show_background = !asset.background.show_background;
-            let shown = asset.background.show_background;
-            self.status = format!(
-                "Background image: {}",
-                if shown { "Shown" } else { "Hidden" }
-            );
         }
         self.bump_frame();
     }
@@ -770,7 +831,6 @@ impl ShellState {
             asset.background.fit = fit;
         }
         self.bump_frame();
-        self.status = format!("Background image fit: {}", fit.name());
     }
 
     pub(super) fn apply_p1_text(&mut self, key: &str, text: &str) -> Result<String, String> {
@@ -913,28 +973,365 @@ impl ShellState {
             .map(|asset| ModelCommand::flip_normals(&asset.editable));
         if let Some(command) = command {
             self.apply_command_active(command);
-        } else {
-            self.status = "No active asset to flip normals".to_string();
         }
+    }
+
+    /// Requests a refresh of the active asset from disk (Tools > Refresh / F5). Unsaved edits
+    /// prompt to Save, Discard or Cancel first, matching the legacy application.
+    /// Selects a bone and refreshes the Bones panel drafts from the model.
+    pub fn select_bone(&mut self, index: usize) {
+        self.selected_bone = index;
+        self.bone_drag = None;
+        self.sync_bone_fields();
+        self.bump_frame();
+    }
+
+    /// Copies the selected bone's current values into the Bones panel input drafts.
+    pub(super) fn sync_bone_fields(&mut self) {
+        let values: Option<Vec<(&'static str, String)>> = {
+            let Some(asset) = self.app.active_asset() else {
+                return;
+            };
+            let Some(bone) = asset.editable.bones.get(self.selected_bone) else {
+                return;
+            };
+            let parent_text = match bone.parent {
+                None => "-1".to_string(),
+                Some(parent) => asset
+                    .editable
+                    .bones
+                    .get(parent.index())
+                    .map(|parent_bone| parent_bone.name.clone())
+                    .unwrap_or_else(|| parent.index().to_string()),
+            };
+            let mut values = vec![
+                ("bone_name", bone.name.clone()),
+                ("bone_flags", format!("0x{:X}", bone.flags)),
+                ("bone_parent", parent_text),
+            ];
+            for (key, axis, use_scale) in BONE_AXIS_FIELDS {
+                let value = if use_scale {
+                    bone.axes[axis].scale
+                } else {
+                    bone.axes[axis].value
+                };
+                values.push((key, format_bone_value(value)));
+            }
+            Some(values)
+        };
+        let Some(values) = values else {
+            return;
+        };
+        for (key, value) in values {
+            if let Some(edit) = self.fields.get_mut(key)
+                && edit.text != value
+            {
+                edit.text = value;
+                edit.anchor = edit.text.len();
+                edit.focus = edit.text.len();
+            }
+            self.field_errors.remove(key);
+        }
+    }
+
+    fn apply_bone_edit(&mut self, index: usize, bone: StudioBone) -> Result<(), String> {
+        let id = self
+            .app
+            .active_id()
+            .ok_or_else(|| "No active asset".to_string())?;
+        let command = {
+            let asset = self
+                .app
+                .asset(id)
+                .ok_or_else(|| "No active asset".to_string())?;
+            ModelCommand::change_bone(&asset.editable, index, bone)
+        };
+        let Some(command) = command else {
+            return Err("No bone selected".to_string());
+        };
+        self.apply_command_active(command);
+        self.sync_bone_fields();
+        Ok(())
+    }
+
+    fn apply_bone_axis_text(&mut self, key: &str, text: &str) -> Result<String, String> {
+        let (axis, use_scale) =
+            bone_axis_field(key).ok_or_else(|| format!("Unknown bone axis field {key}"))?;
+        let label = bone_axis_label(axis, use_scale);
+        let range = if !use_scale && axis < 3 {
+            (-16384.0, 16384.0)
+        } else {
+            (-1_000_000.0, 1_000_000.0)
+        };
+        let value = parse_f32_in_range(text, range.0, range.1, label)?;
+        let id = self
+            .app
+            .active_id()
+            .ok_or_else(|| "No active asset".to_string())?;
+        let index = self.selected_bone;
+        let bone = {
+            let asset = self
+                .app
+                .asset(id)
+                .ok_or_else(|| "No active asset".to_string())?;
+            let mut bone = asset
+                .editable
+                .bones
+                .get(index)
+                .cloned()
+                .ok_or_else(|| "No bone selected".to_string())?;
+            if use_scale {
+                bone.axes[axis].scale = value;
+            } else {
+                bone.axes[axis].value = value;
+            }
+            bone
+        };
+        self.apply_bone_edit(index, bone)?;
+        Ok(format!("{label} set to {}", format_bone_value(value)))
+    }
+
+    fn try_set_bone_parent(&mut self, parent: Option<usize>) -> Result<(), String> {
+        let id = self
+            .app
+            .active_id()
+            .ok_or_else(|| "No active asset".to_string())?;
+        let index = self.selected_bone;
+        let bone = {
+            let asset = self
+                .app
+                .asset(id)
+                .ok_or_else(|| "No active asset".to_string())?;
+            validate_bone_parent(&asset.editable, index, parent)?;
+            let mut bone = asset
+                .editable
+                .bones
+                .get(index)
+                .cloned()
+                .ok_or_else(|| "No bone selected".to_string())?;
+            bone.parent = parent.map(BoneId);
+            bone
+        };
+        self.apply_bone_edit(index, bone)
+    }
+
+    /// Applies a parent picked from the Bones panel's parent combobox.
+    pub fn apply_bone_parent_choice(&mut self, parent: Option<usize>) {
+        if let Err(message) = self.try_set_bone_parent(parent) {
+            self.field_errors
+                .insert("bone_parent".to_string(), message.clone());
+            self.notify_warning(message);
+        } else {
+            self.sync_bone_fields();
+        }
+    }
+
+    /// Restores one bone axis to its value from the file (load/refresh/save baseline).
+    pub fn reset_bone_axis(&mut self, axis: usize, use_scale: bool) {
+        let Some(id) = self.app.active_id() else {
+            return;
+        };
+        let index = self.selected_bone;
+        let (old_value, original_value, mut bone) = {
+            let Some(asset) = self.app.asset(id) else {
+                return;
+            };
+            let Some(bone) = asset.editable.bones.get(index).cloned() else {
+                return;
+            };
+            let original_value = asset
+                .original_bones
+                .get(index)
+                .map(|original| {
+                    if use_scale {
+                        original.axes[axis].scale
+                    } else {
+                        original.axes[axis].value
+                    }
+                })
+                .unwrap_or(if use_scale {
+                    bone.axes[axis].scale
+                } else {
+                    bone.axes[axis].value
+                });
+            let old_value = if use_scale {
+                bone.axes[axis].scale
+            } else {
+                bone.axes[axis].value
+            };
+            (old_value, original_value, bone)
+        };
+        if old_value == original_value {
+            return;
+        }
+        if use_scale {
+            bone.axes[axis].scale = original_value;
+        } else {
+            bone.axes[axis].value = original_value;
+        }
+        let _ = self.apply_bone_edit(index, bone);
+    }
+
+    /// Live slider drag: updates the bone while moving and commits one undo command on release.
+    pub fn drag_bone_axis(
+        &mut self,
+        id: AssetId,
+        index: usize,
+        axis: usize,
+        use_scale: bool,
+        value: f32,
+        phase: Phase,
+    ) {
+        match phase {
+            Phase::Down => {
+                let Some(old) = self
+                    .app
+                    .asset(id)
+                    .and_then(|asset| asset.editable.bones.get(index))
+                    .cloned()
+                else {
+                    return;
+                };
+                self.bone_drag = Some(BoneDragState {
+                    asset: id,
+                    bone: index,
+                    axis,
+                    use_scale,
+                    old,
+                });
+                self.apply_bone_axis_live(id, index, axis, use_scale, value);
+            }
+            Phase::Move => {
+                let matches = self.bone_drag.as_ref().is_some_and(|drag| {
+                    drag.asset == id
+                        && drag.bone == index
+                        && drag.axis == axis
+                        && drag.use_scale == use_scale
+                });
+                if matches {
+                    self.apply_bone_axis_live(id, index, axis, use_scale, value);
+                }
+            }
+            Phase::Up => {
+                let Some(drag) = self.bone_drag.take() else {
+                    return;
+                };
+                if drag.asset != id
+                    || drag.bone != index
+                    || drag.axis != axis
+                    || drag.use_scale != use_scale
+                {
+                    return;
+                }
+                let Some(new_bone) = self
+                    .app
+                    .asset(id)
+                    .and_then(|asset| asset.editable.bones.get(index))
+                    .cloned()
+                else {
+                    return;
+                };
+                let changed = if use_scale {
+                    new_bone.axes[axis].scale != drag.old.axes[axis].scale
+                } else {
+                    new_bone.axes[axis].value != drag.old.axes[axis].value
+                };
+                if !changed {
+                    self.sync_bone_fields();
+                    return;
+                }
+                if let Some(asset) = self.app.asset_mut(id) {
+                    asset.editable.bones[index] = drag.old;
+                }
+                let command = self
+                    .app
+                    .asset(id)
+                    .and_then(|asset| ModelCommand::change_bone(&asset.editable, index, new_bone));
+                if let Some(command) = command {
+                    self.apply_command_active(command);
+                }
+                self.sync_bone_fields();
+                self.bump_frame();
+            }
+        }
+    }
+
+    fn apply_bone_axis_live(
+        &mut self,
+        id: AssetId,
+        index: usize,
+        axis: usize,
+        use_scale: bool,
+        value: f32,
+    ) {
+        if let Some(asset) = self.app.asset_mut(id)
+            && let Some(bone) = asset.editable.bones.get_mut(index)
+        {
+            if use_scale {
+                bone.axes[axis].scale = value;
+            } else {
+                bone.axes[axis].value = value;
+            }
+        } else {
+            return;
+        }
+        if let Some(field_key) = bone_axis_field_key(axis, use_scale) {
+            let text = format_bone_value(value);
+            if let Some(edit) = self.fields.get_mut(field_key)
+                && edit.text != text
+            {
+                edit.text = text;
+                edit.anchor = edit.text.len();
+                edit.focus = edit.text.len();
+            }
+            self.field_errors.remove(field_key);
+        }
+        self.app.frame_key = self.app.frame_key.wrapping_add(1);
     }
 
     pub fn refresh_active(&mut self) {
         let Some(id) = self.app.active_id() else {
-            self.status = "No active asset to refresh".to_string();
+            self.notify_warning("No active asset to refresh");
             return;
         };
-        let Some(path) = self.app.asset(id).map(|asset| asset.path.clone()) else {
+        if self.app.asset(id).is_some_and(|asset| asset.modified) {
+            self.dialog = Some(super::Dialog::RefreshUnsaved(id));
+        } else {
+            self.reload_asset_now(id);
+        }
+    }
+
+    pub fn confirm_refresh_save(&mut self, id: AssetId) {
+        self.dialog = None;
+        if let Err(err) = self.app.save_asset(id) {
+            self.notify_error(format!("Refresh failed: {err}"));
             return;
-        };
-        match self.app.open_file(&path) {
-            Ok(new_id) => {
-                if new_id != id {
-                    self.close_asset_discard(id);
-                }
-                self.status = format!("Refreshed {}", path.display());
+        }
+        self.reload_asset_now(id);
+    }
+
+    pub fn confirm_refresh_discard(&mut self, id: AssetId) {
+        self.dialog = None;
+        self.reload_asset_now(id);
+    }
+
+    fn reload_asset_now(&mut self, id: AssetId) {
+        match self.app.reload_asset(id) {
+            Ok(()) => {
+                self.selected_bone = 0;
+                self.selected_texture = 0;
+                self.selected_attachment = 0;
+                self.selected_hitbox = 0;
+                self.selected_event = 0;
+                self.selected_controller = 0;
+                self.selected_submodel = (0, 0);
+                self.selected_pose = 0;
+                self.sync_timeline_speed_field();
+                self.sync_bone_fields();
                 self.refresh_menus();
+                self.bump_frame();
             }
-            Err(err) => self.status = format!("Refresh failed: {err}"),
+            Err(err) => self.notify_error(format!("Refresh failed: {err}")),
         }
     }
 
@@ -977,12 +1374,10 @@ impl ShellState {
         let command = self.app.active_asset().and_then(|asset| {
             ModelCommand::remove_attachment(&asset.editable, self.selected_attachment)
         });
-        if let Some(command) = command {
-            if self.apply_command_active(command).is_some() {
-                self.selected_attachment = self.selected_attachment.saturating_sub(1);
-            }
-        } else {
-            self.status = "No attachment to remove".to_string();
+        if let Some(command) = command
+            && self.apply_command_active(command).is_some()
+        {
+            self.selected_attachment = self.selected_attachment.saturating_sub(1);
         }
     }
 
@@ -1021,12 +1416,10 @@ impl ShellState {
             .app
             .active_asset()
             .and_then(|asset| ModelCommand::remove_hitbox(&asset.editable, self.selected_hitbox));
-        if let Some(command) = command {
-            if self.apply_command_active(command).is_some() {
-                self.selected_hitbox = self.selected_hitbox.saturating_sub(1);
-            }
-        } else {
-            self.status = "No hitbox to remove".to_string();
+        if let Some(command) = command
+            && self.apply_command_active(command).is_some()
+        {
+            self.selected_hitbox = self.selected_hitbox.saturating_sub(1);
         }
     }
 
@@ -1112,22 +1505,28 @@ impl ShellState {
 
     pub fn select_event(&mut self, index: usize) {
         self.selected_event = index;
-        self.status = format!("Event {index}");
     }
 
     pub fn toggle_sequence_looping(&mut self) {
-        let command = self.app.active_asset().and_then(|asset| {
+        let Some(id) = self.app.active_id() else {
+            return;
+        };
+        let command = self.app.asset(id).and_then(|asset| {
             let index = sequence_index(asset);
             let sequence = asset.editable.sequences.get(index)?;
             let mut props = SequenceProps::from_sequence(sequence);
             props.looping = !props.looping;
+            let looping = props.looping;
             ModelCommand::change_sequence_props(&asset.editable, index, props)
+                .map(|command| (command, looping))
         });
-        if let Some(command) = command {
+        if let Some((command, looping)) = command {
             self.apply_command_active(command);
-        } else {
-            self.status = "No active sequence".to_string();
+            if let Some(asset) = self.app.asset_mut(id) {
+                asset.entity.looping = looping;
+            }
         }
+        self.bump_frame();
     }
 
     pub fn add_sequence_event(&mut self) {
@@ -1156,8 +1555,6 @@ impl ShellState {
         if let Some(command) = command {
             self.selected_event = index;
             self.apply_command_active(command);
-        } else {
-            self.status = "No active sequence".to_string();
         }
     }
 
@@ -1174,8 +1571,6 @@ impl ShellState {
         if let Some(command) = command {
             self.selected_event = self.selected_event.saturating_sub(1);
             self.apply_command_active(command);
-        } else {
-            self.status = "No event to remove".to_string();
         }
     }
 
@@ -1187,28 +1582,127 @@ impl ShellState {
         });
         if let Some(command) = command {
             self.apply_command_active(command);
-        } else {
-            self.status = "No texture selected".to_string();
         }
-    }
-
-    pub fn adjust_timeline_zoom(&mut self, delta: f32) {
-        self.timeline_zoom = (self.timeline_zoom + delta).clamp(0.5, 4.0);
-        self.status = format!("Timeline zoom {:.1}x", self.timeline_zoom);
-    }
-
-    pub fn adjust_tick_rate(&mut self, delta: i32) {
-        let value = (self.app.settings.tick_rate + delta).clamp(15, 120);
-        self.app.settings.tick_rate = value;
-        self.status = format!("Tick rate {value}");
     }
 
     pub fn toggle_pause_on_timeline_click(&mut self) {
         self.app.settings.pause_animations_on_timeline_click =
             !self.app.settings.pause_animations_on_timeline_click;
-        let on = self.app.settings.pause_animations_on_timeline_click;
-        self.status = format!("Pause on click {}", if on { "On" } else { "Off" });
     }
+
+    /// Updates the active asset's playback speed multiplier and its numeric field.
+    pub fn set_frame_rate(&mut self, rate: f32) {
+        if let Some(asset) = self.app.active_asset_mut() {
+            asset.set_frame_rate((rate * 100.0).round() / 100.0);
+        }
+        self.sync_timeline_speed_field();
+        self.bump_frame();
+    }
+
+    pub(super) fn sync_timeline_speed_field(&mut self) {
+        let Some(rate) = self.app.active_asset().map(|asset| asset.entity.frame_rate) else {
+            return;
+        };
+        let value = format!("{rate:.2}");
+        if let Some(edit) = self.fields.get_mut("timeline_speed")
+            && edit.text != value
+        {
+            edit.text = value;
+            edit.anchor = edit.text.len();
+            edit.focus = edit.text.len();
+        }
+        self.field_errors.remove("timeline_speed");
+    }
+
+    fn apply_timeline_speed_text(&mut self, text: &str) -> Result<String, String> {
+        let rate = parse_f32_in_range(
+            text,
+            hlam_app::MIN_FRAME_RATE,
+            hlam_app::MAX_FRAME_RATE,
+            "Playback speed",
+        )?;
+        let id = self
+            .app
+            .active_id()
+            .ok_or_else(|| "No active asset".to_string())?;
+        if let Some(asset) = self.app.asset_mut(id) {
+            asset.set_frame_rate(rate);
+        }
+        self.sync_timeline_speed_field();
+        self.bump_frame();
+        Ok(format!("Speed {rate:.2}x"))
+    }
+}
+
+fn validate_bone_parent(
+    model: &EditableStudioModel,
+    index: usize,
+    parent: Option<usize>,
+) -> Result<(), String> {
+    let Some(parent) = parent else {
+        return Ok(());
+    };
+    if parent == index {
+        return Err("Bone cannot be its own parent".to_string());
+    }
+    if parent >= model.bones.len() {
+        return Err(format!(
+            "Bone parent must be between 0 and {}",
+            model.bones.len().saturating_sub(1)
+        ));
+    }
+    let mut cursor = Some(parent);
+    let mut steps = 0usize;
+    while let Some(current) = cursor {
+        if current == index {
+            return Err("Bone parent would create a cycle".to_string());
+        }
+        cursor = model
+            .bones
+            .get(current)
+            .and_then(|bone| bone.parent)
+            .map(|parent| parent.index());
+        steps += 1;
+        if steps > model.bones.len() {
+            return Err("Bone parent would create a cycle".to_string());
+        }
+    }
+    Ok(())
+}
+
+fn parse_bone_parent(
+    model: &EditableStudioModel,
+    index: usize,
+    text: &str,
+) -> Result<Option<BoneId>, String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty()
+        || trimmed == "-1"
+        || trimmed.eq_ignore_ascii_case("none")
+        || trimmed.eq_ignore_ascii_case("root")
+    {
+        return Ok(None);
+    }
+    let parent_index = if let Ok(value) = trimmed.parse::<i32>() {
+        if value == -1 {
+            return Ok(None);
+        }
+        if value < 0 || value as usize >= model.bones.len() {
+            return Err(format!(
+                "Bone parent must be -1 or between 0 and {}",
+                model.bones.len().saturating_sub(1)
+            ));
+        }
+        value as usize
+    } else {
+        model
+            .bones
+            .iter()
+            .position(|bone| bone.name == trimmed)
+            .ok_or_else(|| "Bone parent must be a bone index or name".to_string())?
+    };
+    validate_bone_parent(model, index, Some(parent_index))?;
+    Ok(Some(BoneId(parent_index)))
 }
 
 fn fmt_vec(v: hlam_render::glam::Vec3) -> String {
@@ -1257,7 +1751,7 @@ pub(crate) fn image_save_path(path: PathBuf, filter_index: Option<usize>) -> Pat
 
 pub fn take_screenshot_dialog(s: &mut ShellState, tx: &mut Tx) {
     if s.app.active_asset().is_none() {
-        s.status = "No active asset for screenshot".to_string();
+        s.notify_warning("No active asset for screenshot");
         return;
     }
     let options = image_save_options("Take Screenshot", "screenshot.png".to_string());
@@ -1274,35 +1768,34 @@ pub fn take_screenshot_dialog(s: &mut ShellState, tx: &mut Tx) {
                     (1280, 720)
                 };
                 let Some(image) = super::viewport::render_asset_screenshot(s, width, height) else {
-                    s.status = "Screenshot failed: no active view".to_string();
+                    s.notify_error("Screenshot failed: no active view");
                     return;
                 };
                 match image.save_image(&path) {
                     Ok(()) => {
-                        s.status = format!("Screenshot saved to {}", path.display());
-                        s.app.log_message(LogLevel::Info, s.status.clone());
+                        s.notify(format!("Screenshot saved to {}", path.display()));
                     }
-                    Err(err) => s.status = format!("Screenshot failed: {err}"),
+                    Err(err) => s.notify_error(format!("Screenshot failed: {err}")),
                 }
             }
-            Ok(None) => s.status = "Screenshot cancelled".to_string(),
-            Err(err) => s.status = format!("Screenshot dialog error: {err}"),
+            Ok(None) => {}
+            Err(err) => s.notify_error(format!("Screenshot dialog error: {err}")),
         },
     );
 }
 
 pub fn export_texture_dialog(s: &mut ShellState, tx: &mut Tx) {
     let Some(id) = s.app.active_id() else {
-        s.status = "No active asset to export".to_string();
+        s.notify_warning("No active asset to export");
         return;
     };
     let Some(asset) = s.app.asset(id) else {
-        s.status = "No active asset to export".to_string();
+        s.notify_warning("No active asset to export");
         return;
     };
     let index = s.selected_texture;
     let Some(texture) = asset.editable.textures.get(index) else {
-        s.status = "No texture selected".to_string();
+        s.notify_warning("No texture selected");
         return;
     };
     let file_name = format!("{}.png", texture.name.replace('.', "_"));
@@ -1313,11 +1806,11 @@ pub fn export_texture_dialog(s: &mut ShellState, tx: &mut Tx) {
             Ok(Some(choice)) => {
                 let path = image_save_path(choice.path, choice.filter_index);
                 let Some(asset) = s.app.asset(id) else {
-                    s.status = "No active asset to export".to_string();
+                    s.notify_warning("No active asset to export");
                     return;
                 };
                 let Some(texture) = asset.editable.textures.get(index) else {
-                    s.status = "No texture selected".to_string();
+                    s.notify_warning("No texture selected");
                     return;
                 };
                 let (w, h, pixels) = indexed_to_rgba(&texture.data);
@@ -1328,26 +1821,24 @@ pub fn export_texture_dialog(s: &mut ShellState, tx: &mut Tx) {
                 };
                 match image.save_image(&path) {
                     Ok(()) => {
-                        s.status = format!("Exported texture to {}", path.display());
-                        s.app.log_message(LogLevel::Info, s.status.clone());
+                        s.notify(format!("Exported texture to {}", path.display()));
                     }
-                    Err(err) => s.status = format!("Export failed: {err}"),
+                    Err(err) => s.notify_error(format!("Export failed: {err}")),
                 }
             }
-            Ok(None) => s.status = "Export cancelled".to_string(),
-            Err(err) => s.status = format!("Export dialog error: {err}"),
+            Ok(None) => {}
+            Err(err) => s.notify_error(format!("Export dialog error: {err}")),
         },
     );
 }
 
 pub fn import_texture_dialog(s: &mut ShellState, tx: &mut Tx) {
     let Some(id) = s.app.active_id() else {
-        s.status = "No active asset to import into".to_string();
+        s.notify_warning("No active asset to import into");
         return;
     };
     let index = s.selected_texture;
     let options = image_open_options("Import Texture");
-    s.status = "Import texture dialog requested".to_string();
     tx.open_file(
         options,
         move |s: &mut ShellState, result, _tx| match result {
@@ -1355,12 +1846,12 @@ pub fn import_texture_dialog(s: &mut ShellState, tx: &mut Tx) {
                 let bytes = match fs::read(&path) {
                     Ok(bytes) => bytes,
                     Err(err) => {
-                        s.status = format!("Import failed: {err}");
+                        s.notify_error(format!("Import failed: {err}"));
                         return;
                     }
                 };
                 let Some(image) = RenderImage::from_bytes(&bytes) else {
-                    s.status = "Import failed: unsupported image".to_string();
+                    s.notify_error("Import failed: unsupported image");
                     return;
                 };
                 let data: StudioTextureData =
@@ -1370,19 +1861,17 @@ pub fn import_texture_dialog(s: &mut ShellState, tx: &mut Tx) {
                     .asset(id)
                     .and_then(|asset| ModelCommand::import_texture(&asset.editable, index, data));
                 if let Some(command) = command {
-                    if let Some(active) = s.app.active_id() {
-                        let label = command.label();
-                        if s.app.apply_command(active, command) {
-                            s.status = format!("Edited: {label} (imported)");
-                            s.refresh_menus();
-                        }
+                    if let Some(active) = s.app.active_id()
+                        && s.app.apply_command(active, command)
+                    {
+                        s.refresh_menus();
                     }
                 } else {
-                    s.status = "No texture selected".to_string();
+                    s.notify_warning("No texture selected");
                 }
             }
-            Ok(None) => s.status = "Import cancelled".to_string(),
-            Err(err) => s.status = format!("Import dialog error: {err}"),
+            Ok(None) => {}
+            Err(err) => s.notify_error(format!("Import dialog error: {err}")),
         },
     );
 }

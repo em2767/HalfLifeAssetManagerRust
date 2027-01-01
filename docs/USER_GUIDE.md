@@ -103,13 +103,17 @@ panel shows recent messages and can clear them.
   textures/wireframe/flat/smooth display
   modes, overlays, ground, entity origin/angles/scale/transparency and background, fullscreen.
   The controls bar sits directly below the 3D view and the dock/panel tabs sit full-width along
-  the bottom as in the legacy application; playback keeps running at display rate. The controls
+  the bottom as in the legacy application; animation playback advances in fixed ticks at the
+  *Options > General > Tick rate* frequency (default 60 Hz). The controls
   bar shows FPS and Drawn Polygons, Scene/Texture view tabs (Texture shows the selected texture
   fitted in the viewport), the Pose selector (Sequences/Skeleton, where Skeleton shows the rest
   pose), and the playback/sequence/camera/render-mode/bodygroup/skin controls. F11 fullscreen
-  hides the asset tabs, controls bar, timeline, dock and status bar so only the viewport
-  remains.
-- **Timeline**: sequence selection, scrub, play/pause, frame stepping and tick-rate control.
+  hides the asset tabs, controls bar, timeline and dock so only the viewport remains.
+- **Timeline**: sequence selection, scrub, play/pause, previous/next frame stepping and
+  skip-back/skip-forward buttons that move 6 frames at a time,
+  runtime loop toggle (On by default; the Sequence panel edits the sequence's saved Looping flag),
+  playback speed slider and numeric field (0x-10x), pause-on-click preference and event markers.
+  The simulation tick rate is configured in *Options > General*.
 - **File Browser and Messages**: both are part of the legacy HLAM interface (*View > Panels*
   toggles them). The File Browser browses game/model directories and can be hidden with its
   close button or the View menu; Messages shows the log output mirrored to `HLAM-Log.txt`.
@@ -117,6 +121,10 @@ panel shows recent messages and can clear them.
   hitboxes, bone controllers, pose parameters and lighting/transform values. Every edit is
   undoable/redoable; Save/Save As writes the model back preserving unmodified data. Closing a
   modified asset prompts to save.
+- **Bones**: the panel pre-fills the selected bone's name, flags (with decoded bits) and parent
+  name (also chooseable from a dropdown); Position, Rotation and Rotation Scale each have a
+  per-axis slider with live preview, numeric field and a per-slider **Reset** that restores the
+  value loaded from/saved to the file. Position Scale is available from the advanced toggle.
 - **Colors and background image**: color swatches in the Background, Ground and Lighting
   panels and in *Options > Colors* open an interactive color picker (saturation/value area,
   hue bar, optional alpha bar, hex/RGB inputs, original/new preview, Reset/Cancel/OK); the text
@@ -134,7 +142,10 @@ panel shows recent messages and can clear them.
 ## StudioModel editing notes
 
 - Numeric values are validated against the format's ranges; duplicate or empty names are
-  rejected with a message in the status bar/Messages.
+  rejected with an inline error and a warning in the Messages panel/log.
+- `Tools > Refresh` (**F5**) reloads the active model from disk, keeping the tab, camera and
+  display settings while resetting the undo history. If the asset has unsaved edits it prompts to
+  Save, Discard or Cancel first.
 - `Edit > Undo` / `Redo` revert and re-apply exact byte-level command payloads.
 - `Asset > Show QC Data` generates QC output for the loaded model; `Export UV Mesh` writes the
   UV layout as an image.

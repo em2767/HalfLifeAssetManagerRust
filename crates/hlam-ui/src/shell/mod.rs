@@ -31,9 +31,19 @@ use rune::{
 pub enum Dialog {
     CloseUnsaved(AssetId),
     CloseAllUnsaved,
+    RefreshUnsaved(AssetId),
     QcData,
     About,
     ExternalPrompt(String, Option<PathBuf>),
+}
+
+#[derive(Clone)]
+pub struct BoneDragState {
+    pub asset: AssetId,
+    pub bone: usize,
+    pub axis: usize,
+    pub use_scale: bool,
+    pub old: hlam_core::editable::StudioBone,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -91,14 +101,16 @@ pub struct ShellState {
     pub audio: audio::ShellAudio,
     pub dock: DockState,
     pub handle: Option<AppHandle<ShellState>>,
-    pub status: String,
     pub dialog: Option<Dialog>,
     pub saved_view: Option<SavedView>,
     pub selected_bone: usize,
+    pub bone_drag: Option<BoneDragState>,
+    pub show_bone_scale: bool,
     pub selected_texture: usize,
     pub selected_attachment: usize,
     pub selected_hitbox: usize,
     pub last_poll_time: f64,
+    pub tick_accumulator: f64,
     pub drag_start_camera: Option<(StudioCamera, hlam_render::glam::Vec3, CameraKind)>,
     pub fields: HashMap<String, TextEdit>,
     pub field_errors: HashMap<String, String>,
@@ -106,7 +118,6 @@ pub struct ShellState {
     pub selected_controller: usize,
     pub selected_submodel: (usize, usize),
     pub selected_pose: usize,
-    pub timeline_zoom: f32,
     pub options: Option<options::OptionsState>,
     pub wizard: Option<options::WizardState>,
     pub export_uv: Option<dialogs::UvExportState>,
@@ -139,14 +150,16 @@ impl Default for ShellState {
             audio: audio::ShellAudio::new(),
             dock: DockState::reset(),
             handle: None,
-            status: "Ready - open a StudioModel".to_string(),
             dialog: None,
             saved_view: None,
             selected_bone: 0,
+            bone_drag: None,
+            show_bone_scale: false,
             selected_texture: 0,
             selected_attachment: 0,
             selected_hitbox: 0,
             last_poll_time: 0.0,
+            tick_accumulator: 0.0,
             drag_start_camera: None,
             fields: editing::empty_fields(),
             field_errors: HashMap::new(),
@@ -154,7 +167,6 @@ impl Default for ShellState {
             selected_controller: 0,
             selected_submodel: (0, 0),
             selected_pose: 0,
-            timeline_zoom: 1.0,
             options: None,
             wizard: None,
             export_uv: None,
@@ -364,7 +376,6 @@ fn on_key(s: &mut ShellState, event: &KeyEvent, tx: &mut Tx) -> bool {
                 true
             } else if s.dialog.is_some() {
                 s.dialog = None;
-                s.status = "Dialog cancelled".to_string();
                 true
             } else {
                 false
@@ -468,7 +479,21 @@ fn poll(s: &mut ShellState, t: f64, tx: &mut Tx) -> bool {
     s.audio.drive(&s.app);
     if dt > 0.0 {
         let before = s.app.frame_key;
-        s.app.tick(dt as f32);
+        let animating = s
+            .app
+            .active_asset()
+            .is_some_and(|asset| asset.entity.play_sequence && !asset.pose_skeleton);
+        if animating {
+            // Advance animation in fixed ticks: `tick_rate` is the simulation frequency in Hz.
+            let step = 1.0 / f64::from(s.app.settings.tick_rate.clamp(1, 1000));
+            s.tick_accumulator = (s.tick_accumulator + dt).min(0.25);
+            while s.tick_accumulator + 1e-9 >= step {
+                s.tick_accumulator = (s.tick_accumulator - step).max(0.0);
+                s.app.tick(step as f32);
+            }
+        } else {
+            s.tick_accumulator = 0.0;
+        }
         changed |= s.app.frame_key != before;
         if apply_camera_movement(s, dt as f32) {
             s.bump_frame();
@@ -530,6 +555,21 @@ impl ShellState {
         self.app.frame_key = self.app.frame_key.wrapping_add(1);
     }
 
+    /// Appends an informational entry to the Messages panel and log file.
+    pub fn notify(&mut self, message: impl Into<String>) {
+        self.app.log_message(LogLevel::Info, message);
+    }
+
+    /// Appends a warning to the Messages panel and log file.
+    pub fn notify_warning(&mut self, message: impl Into<String>) {
+        self.app.log_message(LogLevel::Warning, message);
+    }
+
+    /// Appends an error to the Messages panel and log file.
+    pub fn notify_error(&mut self, message: impl Into<String>) {
+        self.app.log_message(LogLevel::Error, message);
+    }
+
     pub fn refresh_menus(&mut self) {
         let Some(handle) = self.handle.clone() else {
             return;
@@ -549,10 +589,9 @@ impl ShellState {
             && let Some(program) = self.app.settings.external_program(key).cloned()
         {
             if program.executable_path.trim().is_empty() {
-                self.status = format!("Forwarding requires {}", program.name);
+                self.notify_warning(format!("Forwarding requires {}", program.name));
             } else if self.app.settings.prompt_external_program_launch {
                 self.dialog = Some(Dialog::ExternalPrompt(key.to_string(), Some(path.clone())));
-                self.status = format!("Confirm forwarding to {}", program.name);
             } else {
                 dialogs::launch_external_now(self, key, Some(&path));
             }
@@ -561,7 +600,6 @@ impl ShellState {
         }
         match self.app.open_file(&path) {
             Ok(id) => {
-                self.status = format!("Opened {}", path.display());
                 self.selected_bone = 0;
                 self.selected_texture = 0;
                 self.selected_attachment = 0;
@@ -573,7 +611,6 @@ impl ShellState {
             }
             Err(err) => {
                 let message = format!("Open failed: {err}");
-                self.status = message.clone();
                 self.app.log_message(LogLevel::Error, message);
                 self.dock.show(PanelId::Messages);
                 self.dock.focus(PanelId::Messages);
@@ -585,18 +622,14 @@ impl ShellState {
 
     pub fn activate_asset(&mut self, id: AssetId) {
         self.app.set_active(Some(id));
-        if let Some(asset) = self.app.asset(id) {
-            self.status = format!("Active asset {}", asset.display_name());
-        }
+        self.bone_drag = None;
+        self.sync_timeline_speed_field();
+        self.sync_bone_fields();
         self.refresh_menus();
     }
 
     pub fn hide_panel(&mut self, panel: PanelId) {
-        if self.dock.hide(panel) {
-            self.status = format!("Hid panel {}", panel.name());
-        } else {
-            self.status = format!("Panel {} already hidden", panel.name());
-        }
+        self.dock.hide(panel);
         self.refresh_menus();
     }
 
@@ -606,7 +639,6 @@ impl ShellState {
         } else {
             self.dock.show(panel);
             self.dock.focus(panel);
-            self.status = format!("Shown panel {}", panel.name());
             self.refresh_menus();
         }
     }
@@ -626,7 +658,6 @@ impl ShellState {
         if !self.flow_mode {
             let _ = self.app.save_settings();
         }
-        self.status = "Dock layout reset".to_string();
         self.refresh_menus();
     }
 
@@ -638,13 +669,8 @@ impl ShellState {
                 DockState::legacy()
             };
             self.dock_collapsed = false;
-            self.status = "Panels shown".to_string();
-        } else if self.dock_collapsed {
-            self.dock_collapsed = false;
-            self.status = "Panels shown".to_string();
         } else {
-            self.dock_collapsed = true;
-            self.status = "Panels hidden".to_string();
+            self.dock_collapsed = !self.dock_collapsed;
         }
         self.refresh_menus();
     }
@@ -664,50 +690,22 @@ impl ShellState {
     pub fn toggle_edit_controls(&mut self) {
         self.app.show_edit_controls = !self.app.show_edit_controls;
         self.app.settings.show_edit_controls = self.app.show_edit_controls;
-        self.status = format!(
-            "Edit controls {}",
-            if self.app.show_edit_controls {
-                "shown"
-            } else {
-                "hidden"
-            }
-        );
         self.refresh_menus();
     }
 
     pub fn toggle_fullscreen(&mut self, tx: &mut Tx) {
         self.app.fullscreen = !self.app.fullscreen;
         tx.set_full_screen(self.app.fullscreen);
-        self.status = format!(
-            "Fullscreen {}",
-            if self.app.fullscreen { "On" } else { "Off" }
-        );
         self.refresh_menus();
     }
 
     pub fn toggle_controls_bar(&mut self) {
         self.app.show_controls_bar = !self.app.show_controls_bar;
-        self.status = format!(
-            "Controls bar {}",
-            if self.app.show_controls_bar {
-                "shown"
-            } else {
-                "hidden"
-            }
-        );
         self.refresh_menus();
     }
 
     pub fn toggle_timeline(&mut self) {
         self.app.show_timeline = !self.app.show_timeline;
-        self.status = format!(
-            "Timeline {}",
-            if self.app.show_timeline {
-                "shown"
-            } else {
-                "hidden"
-            }
-        );
         self.refresh_menus();
     }
 
@@ -716,7 +714,6 @@ impl ShellState {
             asset.scene.toggle_flag(flag);
         }
         self.bump_frame();
-        self.status = format!("Toggled {flag:?}");
     }
 
     pub fn set_render_mode(&mut self, mode: RenderMode) {
@@ -724,7 +721,6 @@ impl ShellState {
             asset.scene.render_mode = mode;
         }
         self.bump_frame();
-        self.status = format!("Render mode {mode:?}");
     }
 
     pub fn reset_display_flags(&mut self) {
@@ -732,15 +728,12 @@ impl ShellState {
             asset.scene.reset_display_flags();
         }
         self.bump_frame();
-        self.status = "Display flags reset".to_string();
     }
 
     pub fn adjust_light_ambient(&mut self, delta: i32) {
         if let Some(asset) = self.app.active_asset_mut() {
             let value = i32::from(asset.scene.sky_light.ambient) + delta;
             asset.scene.sky_light.ambient = value.clamp(0, 255) as u8;
-            let shown = asset.scene.sky_light.ambient;
-            self.status = format!("Ambient {shown}");
         }
         self.bump_frame();
     }
@@ -749,8 +742,6 @@ impl ShellState {
         if let Some(asset) = self.app.active_asset_mut() {
             let value = i32::from(asset.scene.sky_light.shade) + delta;
             asset.scene.sky_light.shade = value.clamp(0, 255) as u8;
-            let shown = asset.scene.sky_light.shade;
-            self.status = format!("Shade {shown}");
         }
         self.bump_frame();
     }
@@ -775,7 +766,6 @@ impl ShellState {
             };
         }
         self.bump_frame();
-        self.status = format!("Camera {}", kind.name());
     }
 
     pub fn cycle_camera(&mut self, next: bool) {
@@ -796,7 +786,6 @@ impl ShellState {
     pub fn center_camera(&mut self) {
         if let Some(asset) = self.app.active_asset_mut() {
             asset.center_current_camera();
-            self.status = format!("Camera centered ({})", asset.camera_kind.name());
         }
         self.bump_frame();
     }
@@ -809,15 +798,11 @@ impl ShellState {
         });
         if let Some(saved) = saved {
             self.saved_view = Some(saved);
-            self.status = "View saved".to_string();
-        } else {
-            self.status = "No active view to save".to_string();
         }
     }
 
     pub fn restore_view(&mut self) {
         let Some(saved) = self.saved_view else {
-            self.status = "No saved view".to_string();
             return;
         };
         if let Some(asset) = self.app.active_asset_mut() {
@@ -829,7 +814,6 @@ impl ShellState {
                 CameraKind::FreeLook => asset.free_look_camera = saved.camera,
                 CameraKind::FirstPerson => asset.first_person_camera = saved.camera,
             }
-            self.status = format!("View restored ({})", saved.kind.name());
         }
         self.bump_frame();
     }
@@ -837,8 +821,6 @@ impl ShellState {
     pub fn select_sequence(&mut self, index: usize) {
         if let Some(asset) = self.app.active_asset_mut() {
             asset.set_sequence(index as i32);
-            let seq = asset.entity.sequence;
-            self.status = format!("Sequence {seq}");
         }
         self.selected_event = 0;
         self.bump_frame();
@@ -853,13 +835,6 @@ impl ShellState {
             let current = asset.entity.sequence.max(0);
             let next = (current + delta).rem_euclid(count);
             asset.set_sequence(next);
-            let label = asset
-                .editable
-                .sequences
-                .get(next as usize)
-                .map(|seq| seq.label.clone())
-                .unwrap_or_default();
-            self.status = format!("Sequence {next}: {label}");
         }
         self.bump_frame();
     }
@@ -867,8 +842,6 @@ impl ShellState {
     pub fn set_bodygroup(&mut self, index: usize, value: i32) {
         if let Some(asset) = self.app.active_asset_mut() {
             asset.set_bodygroup(index, value);
-            let shown = asset.body_value_for_group(index);
-            self.status = format!("Body part {index} value {shown}");
         }
         self.bump_frame();
     }
@@ -887,7 +860,6 @@ impl ShellState {
             let current = asset.body_value_for_group(index);
             let next = (current + 1).rem_euclid(count);
             asset.set_bodygroup(index, next);
-            self.status = format!("Body part {index} value {next}");
         }
         self.bump_frame();
     }
@@ -895,35 +867,26 @@ impl ShellState {
     pub fn set_skin(&mut self, value: i32) {
         if let Some(asset) = self.app.active_asset_mut() {
             asset.set_skin(value);
-            let shown = asset.entity.skin;
-            self.status = format!("Skin {shown}");
         }
         self.bump_frame();
     }
 
     pub fn save_active(&mut self) {
         let Some(id) = self.app.active_id() else {
-            self.status = "No active asset to save".to_string();
+            self.notify_warning("No active asset to save");
             return;
         };
         match self.app.save_asset(id) {
             Ok(()) => {
-                let name = self
-                    .app
-                    .asset(id)
-                    .map(|asset| asset.display_name())
-                    .unwrap_or_default();
-                self.status = format!("Saved {name}");
                 self.refresh_menus();
             }
-            Err(err) => self.status = format!("Save failed: {err}"),
+            Err(err) => self.notify_error(format!("Save failed: {err}")),
         }
     }
 
     pub fn request_close_active(&mut self) {
-        match self.app.active_id() {
-            Some(id) => self.request_close_asset(id),
-            None => self.status = "No active asset to close".to_string(),
+        if let Some(id) = self.app.active_id() {
+            self.request_close_asset(id);
         }
     }
 
@@ -935,7 +898,6 @@ impl ShellState {
             .unwrap_or(false);
         if modified {
             self.dialog = Some(Dialog::CloseUnsaved(id));
-            self.status = "Unsaved changes".to_string();
         } else {
             self.close_asset_discard(id);
         }
@@ -945,10 +907,9 @@ impl ShellState {
         let any_modified = self.app.assets().iter().any(|asset| asset.modified);
         if any_modified {
             self.dialog = Some(Dialog::CloseAllUnsaved);
-            self.status = "Unsaved changes".to_string();
         } else {
             let _ = self.app.close_all(true);
-            self.status = "Closed all assets".to_string();
+            self.sync_timeline_speed_field();
             self.bump_frame();
             self.refresh_menus();
         }
@@ -963,11 +924,14 @@ impl ShellState {
         match self.app.close_asset(id, true) {
             Ok(()) => {
                 self.dialog = None;
-                self.status = format!("Closed {name}");
+                self.notify(format!("Closed {name}"));
+                self.bone_drag = None;
+                self.sync_timeline_speed_field();
+                self.sync_bone_fields();
                 self.bump_frame();
                 self.refresh_menus();
             }
-            Err(err) => self.status = format!("Close failed: {err}"),
+            Err(err) => self.notify_error(format!("Close failed: {err}")),
         }
     }
 
@@ -979,7 +943,8 @@ impl ShellState {
                 for id in ids {
                     let _ = self.app.close_asset(id, true);
                 }
-                self.status = "Closed all assets".to_string();
+                self.sync_timeline_speed_field();
+                self.sync_bone_fields();
                 self.bump_frame();
                 self.refresh_menus();
             }
@@ -989,7 +954,6 @@ impl ShellState {
 
     pub fn cancel_dialog(&mut self) {
         self.dialog = None;
-        self.status = "Dialog cancelled".to_string();
     }
 
     fn viewport_drag(&mut self, id: AssetId, d: &Drag) {
@@ -1047,12 +1011,10 @@ impl ShellState {
                     }
                     CameraKind::FirstPerson => current,
                 };
-                if kind != CameraKind::FirstPerson {
-                    if let Some(asset) = self.app.asset_mut(id) {
-                        asset.camera = desired;
-                    }
-                    self.status =
-                        format!("Camera pitch {:.1} yaw {:.1}", desired.pitch, desired.yaw);
+                if kind != CameraKind::FirstPerson
+                    && let Some(asset) = self.app.asset_mut(id)
+                {
+                    asset.camera = desired;
                 }
                 self.app.frame_key = self.app.frame_key.wrapping_add(1);
             }
@@ -1069,14 +1031,11 @@ impl ShellState {
                 CameraKind::ArcBall => {
                     let step = -dy * asset.camera.distance.max(0.1) * 0.002 * wheel;
                     asset.zoom_camera(step);
-                    let distance = asset.camera.distance;
-                    self.status = format!("Camera distance {distance:.2}");
                 }
                 CameraKind::FreeLook => {
                     let move_amount = -dy * wheel;
                     let forward = asset.camera.forward();
                     asset.camera.origin += forward * move_amount;
-                    self.status = "Camera moved".to_string();
                 }
                 CameraKind::FirstPerson => return,
             }
@@ -1095,11 +1054,9 @@ pub fn open_file_dialog(tx: &mut Tx) {
         Ok(Some(path)) => {
             s.open_path(path);
         }
-        Ok(None) => {
-            s.status = "Open cancelled".to_string();
-        }
+        Ok(None) => {}
         Err(err) => {
-            s.status = format!("Open dialog error: {err}");
+            s.notify_error(format!("Open dialog error: {err}"));
         }
     });
 }
@@ -1114,14 +1071,14 @@ pub fn browse_background_image_dialog(tx: &mut Tx) {
         Ok(Some(path)) => {
             let _ = s.set_background_image_from_path(&path);
         }
-        Ok(None) => s.status = "Background image selection cancelled".to_string(),
-        Err(err) => s.status = format!("Background image dialog error: {err}"),
+        Ok(None) => {}
+        Err(err) => s.notify_error(format!("Background image dialog error: {err}")),
     });
 }
 
 pub fn save_as_dialog(s: &mut ShellState, tx: &mut Tx) {
     let Some(id) = s.app.active_id() else {
-        s.status = "No active asset to save".to_string();
+        s.notify_warning("No active asset to save");
         return;
     };
     let file_name = s
@@ -1135,19 +1092,17 @@ pub fn save_as_dialog(s: &mut ShellState, tx: &mut Tx) {
         ..Default::default()
     }
     .filter("Half-Life StudioModel", &["mdl", "dol"]);
-    s.status = "Save As dialog requested".to_string();
     tx.save_file(
         options,
         move |s: &mut ShellState, result, _tx| match result {
             Ok(Some(path)) => match s.app.save_asset_as(id, &path) {
                 Ok(()) => {
-                    s.status = format!("Saved as {}", path.display());
                     s.refresh_menus();
                 }
-                Err(err) => s.status = format!("Save As failed: {err}"),
+                Err(err) => s.notify_error(format!("Save As failed: {err}")),
             },
-            Ok(None) => s.status = "Save As cancelled".to_string(),
-            Err(err) => s.status = format!("Save dialog error: {err}"),
+            Ok(None) => {}
+            Err(err) => s.notify_error(format!("Save dialog error: {err}")),
         },
     );
 }
@@ -1311,7 +1266,6 @@ fn controls_bar(s: &ShellState, asset: &AssetDocument, t: &tok::Theme) -> El {
                         asset.view_texture = false;
                     }
                     st.bump_frame();
-                    st.status = "Scene view".to_string();
                 },
             ),
         )
@@ -1322,7 +1276,6 @@ fn controls_bar(s: &ShellState, asset: &AssetDocument, t: &tok::Theme) -> El {
                         asset.view_texture = true;
                     }
                     st.bump_frame();
-                    st.status = "Texture view".to_string();
                 },
             ),
         )
@@ -1334,7 +1287,6 @@ fn controls_bar(s: &ShellState, asset: &AssetDocument, t: &tok::Theme) -> El {
                         asset.pose_skeleton = false;
                     }
                     st.bump_frame();
-                    st.status = "Pose: Sequences".to_string();
                 },
             ),
         )
@@ -1345,7 +1297,6 @@ fn controls_bar(s: &ShellState, asset: &AssetDocument, t: &tok::Theme) -> El {
                         asset.pose_skeleton = true;
                     }
                     st.bump_frame();
-                    st.status = "Pose: Skeleton".to_string();
                 },
             ),
         )
@@ -1361,12 +1312,6 @@ fn controls_bar(s: &ShellState, asset: &AssetDocument, t: &tok::Theme) -> El {
                 st.activate_asset(id);
                 st.app.toggle_play();
                 st.bump_frame();
-                let playing = st
-                    .app
-                    .asset(id)
-                    .map(|a| a.entity.play_sequence)
-                    .unwrap_or(false);
-                st.status = format!("Animation {}", if playing { "playing" } else { "paused" });
             }),
         )
         .child(
@@ -1567,7 +1512,6 @@ fn dock_max_height(s: &ShellState, window_height: f32) -> f32 {
     if s.app.show_edit_controls && s.app.show_timeline {
         chrome += 40.0;
     }
-    chrome += 24.0; // status bar
     (window_height - chrome - VIEWPORT_MIN_HEIGHT).max(hlam_app::MIN_DOCK_HEIGHT)
 }
 
@@ -1608,7 +1552,6 @@ fn dock_splitter(t: &tok::Theme, window_h: f32) -> El {
                     if d.clicks < 2 {
                         if d.data_xy()[0] > 0.5 {
                             s.save_dock_height();
-                            s.status = format!("Panels height {:.0}", dock_height(s));
                         } else {
                             s.toggle_dock_panels();
                         }
@@ -1705,36 +1648,6 @@ fn view(s: &ShellState, cx: &mut Cx<ShellState>) -> El {
         root = root.child(timeline::render_timeline(s, id, asset, &t));
     }
 
-    if !s.app.fullscreen {
-        root = root.child(
-            row()
-                .key("status-bar")
-                .role("status")
-                .w_full()
-                .h(24.0)
-                .px(space::S3)
-                .center_y()
-                .justify_between()
-                .fill(t.card)
-                .border(1.0, t.card_border)
-                .child(
-                    text(s.status.clone())
-                        .key("status-text")
-                        .font(type_::LABEL)
-                        .color(t.text_secondary),
-                )
-                .child(
-                    text(format!(
-                        "{} asset(s) | {} message(s)",
-                        s.app.assets().len(),
-                        s.app.messages().len()
-                    ))
-                    .key("status-count")
-                    .font(type_::LABEL)
-                    .color(t.text_secondary),
-                ),
-        );
-    }
     root = root
         .children(dialogs::render_dialog(s, &t))
         .children(dialogs::render_uv_dialog(s, &t))
@@ -1790,6 +1703,328 @@ mod tests {
         state = rt.state;
         assert_eq!(state.app.assets().len(), 1);
         let _ = OFFSCREEN_FORMAT;
+    }
+
+    fn tap_key(rt: &mut Runtime<ShellState>, key: &str) {
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.016);
+    }
+
+    #[test]
+    fn timeline_transport_loop_and_speed_controls_drive_playback() {
+        let mut state = ShellState::default();
+        assert!(state.open_path(fixture("multi")));
+        if let Some(asset) = state.app.active_asset_mut() {
+            asset.entity.play_sequence = false;
+            asset.entity.frame = 0.0;
+        }
+        let env = rune::Env::new(true, 1.0);
+        let mut rt = Runtime::new(state, view, (1280.0, 800.0), env);
+        rt.poll = Some(poll);
+        rt.frame(0.0);
+        for key in [
+            "timeline-skip-back",
+            "timeline-prev",
+            "timeline-play",
+            "timeline-next",
+            "timeline-skip-forward",
+            "timeline-loop",
+            "timeline-speed",
+            "timeline-speed-down",
+            "timeline-speed-up",
+            "input-timeline_speed",
+        ] {
+            assert!(rt.find(key).is_some(), "missing {key}");
+        }
+        assert!(rt.find("timeline-zoom").is_none());
+        assert!(rt.find("timeline-tickrate").is_none());
+        assert!(rt.find("status-bar").is_none());
+
+        tap_key(&mut rt, "timeline-next");
+        assert_eq!(rt.state.app.active_asset().unwrap().entity.frame, 1.0);
+        tap_key(&mut rt, "timeline-prev");
+        assert_eq!(rt.state.app.active_asset().unwrap().entity.frame, 0.0);
+        assert!(!rt.state.app.active_asset().unwrap().entity.play_sequence);
+
+        let before = rt.state.app.active_asset().unwrap().entity.looping;
+        let flags_before = rt.state.app.active_asset().unwrap().editable.sequences[0].flags;
+        assert!(before, "loop defaults to On");
+        tap_key(&mut rt, "timeline-loop");
+        let asset = rt.state.app.active_asset().unwrap();
+        assert_eq!(asset.entity.looping, !before);
+        assert_eq!(
+            asset.editable.sequences[0].flags, flags_before,
+            "timeline loop is runtime playback state, not a sequence edit"
+        );
+        assert!(!asset.modified);
+
+        // Skip buttons move 6 frames at a time instead of jumping to the sequence ends.
+        rt.update(|s, _| {
+            if let Some(asset) = s.app.active_asset_mut() {
+                asset.editable.sequences[0].num_frames = 20;
+                asset.entity.frame = 10.0;
+                asset.entity.play_sequence = true;
+            }
+        });
+        tap_key(&mut rt, "timeline-skip-forward");
+        assert_eq!(rt.state.app.active_asset().unwrap().entity.frame, 16.0);
+        assert!(!rt.state.app.active_asset().unwrap().entity.play_sequence);
+        tap_key(&mut rt, "timeline-skip-back");
+        assert_eq!(rt.state.app.active_asset().unwrap().entity.frame, 10.0);
+
+        tap_key(&mut rt, "timeline-speed-up");
+        assert!((rt.state.app.active_asset().unwrap().entity.frame_rate - 1.05).abs() < 1e-6);
+        assert_eq!(rt.state.fields.get("timeline_speed").unwrap().text, "1.05");
+        tap_key(&mut rt, "timeline-speed-down");
+        tap_key(&mut rt, "timeline-speed-down");
+        assert!((rt.state.app.active_asset().unwrap().entity.frame_rate - 0.95).abs() < 1e-6);
+
+        rt.update(|s, _| {
+            s.fields.get_mut("timeline_speed").unwrap().text = "2.5".to_string();
+            s.apply_field("timeline_speed");
+        });
+        assert!((rt.state.app.active_asset().unwrap().entity.frame_rate - 2.5).abs() < 1e-6);
+        rt.update(|s, _| {
+            s.fields.get_mut("timeline_speed").unwrap().text = "11".to_string();
+            s.apply_field("timeline_speed");
+        });
+        assert!(rt.state.field_errors.contains_key("timeline_speed"));
+        assert!((rt.state.app.active_asset().unwrap().entity.frame_rate - 2.5).abs() < 1e-6);
+        rt.update(|s, _| {
+            s.fields.get_mut("timeline_speed").unwrap().text = "0".to_string();
+            s.apply_field("timeline_speed");
+        });
+        assert!(rt.state.app.active_asset().unwrap().entity.frame_rate.abs() < 1e-6);
+        rt.update(|s, _| {
+            s.fields.get_mut("timeline_speed").unwrap().text = "10".to_string();
+            s.apply_field("timeline_speed");
+        });
+        assert!((rt.state.app.active_asset().unwrap().entity.frame_rate - 10.0).abs() < 1e-6);
+
+        // Fixed-step animation: tick_rate 10 Hz advances only after a full 0.1 s step.
+        rt.update(|s, _| {
+            if let Some(asset) = s.app.active_asset_mut() {
+                asset.editable.sequences[0].num_frames = 2;
+                asset.editable.sequences[0].fps = 10.0;
+                asset.entity.frame_rate = 1.0;
+                asset.entity.frame = 0.0;
+                asset.entity.looping = false;
+                asset.entity.play_sequence = true;
+            }
+            s.app.settings.tick_rate = 10;
+            s.tick_accumulator = 0.0;
+        });
+        rt.frame(0.05);
+        assert!(rt.state.app.active_asset().unwrap().entity.frame.abs() < 1e-4);
+        rt.frame(0.05);
+        let after = rt.state.app.active_asset().unwrap().entity.frame;
+        assert!(
+            (after - 1.0).abs() < 1e-4,
+            "frame after tick: {after} (accumulator {})",
+            rt.state.tick_accumulator
+        );
+        assert!(!rt.state.app.active_asset().unwrap().entity.play_sequence);
+    }
+
+    #[test]
+    fn refresh_prompts_for_unsaved_edits_and_reloads_from_disk() {
+        let dir = std::env::temp_dir().join(format!("hlam-ui-refresh-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let copy = dir.join("multi.mdl");
+        std::fs::copy(fixture("multi"), &copy).unwrap();
+
+        let mut state = ShellState::default();
+        assert!(state.open_path(copy.clone()));
+        let id = state.app.active_id().unwrap();
+        let original_eye = state.app.asset(id).unwrap().editable.eye_position;
+
+        state.app.asset_mut(id).unwrap().editable.eye_position =
+            hlam_render::glam::Vec3::new(9.0, 8.0, 7.0);
+        state.app.mark_modified(id);
+
+        // Unsaved edits open the prompt instead of reloading immediately.
+        state.refresh_active();
+        assert!(matches!(state.dialog, Some(Dialog::RefreshUnsaved(d)) if d == id));
+        let env = rune::Env::new(true, 1.0);
+        let mut rt = Runtime::new(state, view, (1280.0, 800.0), env);
+        rt.frame(0.0);
+        for key in [
+            "refresh-dialog",
+            "dialog-save",
+            "dialog-discard",
+            "dialog-cancel",
+        ] {
+            assert!(rt.find(key).is_some(), "missing {key}");
+        }
+        state = rt.state;
+
+        // Cancel keeps the in-memory edit.
+        state.cancel_dialog();
+        assert_eq!(
+            state.app.asset(id).unwrap().editable.eye_position,
+            hlam_render::glam::Vec3::new(9.0, 8.0, 7.0)
+        );
+        assert!(state.app.asset(id).unwrap().modified);
+
+        // Discard reloads the disk version.
+        state.refresh_active();
+        state.confirm_refresh_discard(id);
+        assert!(state.dialog.is_none());
+        assert_eq!(
+            state.app.asset(id).unwrap().editable.eye_position,
+            original_eye
+        );
+        assert!(!state.app.asset(id).unwrap().modified);
+        assert_eq!(state.app.assets().len(), 1);
+
+        // Save writes the in-memory edit to disk before reloading.
+        state.app.asset_mut(id).unwrap().editable.eye_position =
+            hlam_render::glam::Vec3::new(4.0, 5.0, 6.0);
+        state.app.mark_modified(id);
+        state.refresh_active();
+        state.confirm_refresh_save(id);
+        let mut check = hlam_app::AppState::new();
+        let check_id = check.open_file(&copy).unwrap();
+        assert_eq!(
+            check.asset(check_id).unwrap().editable.eye_position,
+            hlam_render::glam::Vec3::new(4.0, 5.0, 6.0)
+        );
+        assert!(!state.app.asset(id).unwrap().modified);
+        let messages: Vec<&str> = state
+            .app
+            .messages()
+            .iter()
+            .map(|m| m.text.as_str())
+            .collect();
+        assert!(messages.iter().any(|m| m.contains("Reloaded asset")));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn bones_panel_prefills_fields_edits_axes_and_resets_per_slider() {
+        let mut state = ShellState::default();
+        assert!(state.open_path(fixture("multi")));
+        let id = state.app.active_id().unwrap();
+        assert!(state.app.asset(id).unwrap().editable.bones.len() >= 2);
+        state.select_bone(1);
+        let bone = state.app.asset(id).unwrap().editable.bones[1].clone();
+        let original = state.app.asset(id).unwrap().original_bones[1].clone();
+        assert_eq!(state.fields["bone_name"].text, bone.name);
+        assert_eq!(
+            state.fields["bone_flags"].text,
+            format!("0x{:X}", bone.flags)
+        );
+        assert_eq!(
+            state.fields["bone_pos_x"].text,
+            super::editing::format_bone_value(bone.axes[0].value)
+        );
+        assert_eq!(
+            state.fields["bone_rot_scale_z"].text,
+            super::editing::format_bone_value(bone.axes[5].scale)
+        );
+
+        state.fields.get_mut("bone_pos_x").unwrap().text = "12.5".to_string();
+        state.apply_field("bone_pos_x");
+        let asset = state.app.asset(id).unwrap();
+        assert_eq!(asset.editable.bones[1].axes[0].value, 12.5);
+        assert_eq!(asset.editable.bones[1].name, bone.name);
+        assert!(asset.modified);
+        assert_eq!(asset.undo.undo_depth(), 1);
+        state.undo_active();
+        let asset = state.app.asset(id).unwrap();
+        assert_eq!(
+            asset.editable.bones[1].axes[0].value,
+            original.axes[0].value
+        );
+        assert_eq!(
+            state.fields["bone_pos_x"].text,
+            super::editing::format_bone_value(original.axes[0].value)
+        );
+
+        // A slider drag previews live and commits a single undo command on release.
+        state.drag_bone_axis(id, 1, 0, false, 25.0, Phase::Down);
+        state.drag_bone_axis(id, 1, 0, false, 30.0, Phase::Move);
+        assert_eq!(state.fields["bone_pos_x"].text, "30");
+        state.drag_bone_axis(id, 1, 0, false, 30.0, Phase::Up);
+        let asset = state.app.asset(id).unwrap();
+        assert_eq!(asset.editable.bones[1].axes[0].value, 30.0);
+        assert_eq!(asset.undo.undo_depth(), 1);
+        assert_eq!(state.fields["bone_pos_x"].text, "30");
+
+        // Reset restores only that axis to the loaded value and is undoable.
+        state.reset_bone_axis(0, false);
+        let asset = state.app.asset(id).unwrap();
+        assert_eq!(
+            asset.editable.bones[1].axes[0].value,
+            original.axes[0].value
+        );
+        assert_eq!(asset.undo.undo_depth(), 2);
+        state.reset_bone_axis(0, false);
+        assert_eq!(state.app.asset(id).unwrap().undo.undo_depth(), 2);
+
+        // Parent choices resolve names and reject self/cyclic parents.
+        state.select_bone(1);
+        state.apply_bone_parent_choice(Some(0));
+        let parent_name = state.app.asset(id).unwrap().editable.bones[0].name.clone();
+        assert_eq!(
+            state.app.asset(id).unwrap().editable.bones[1]
+                .parent
+                .map(|parent| parent.index()),
+            Some(0)
+        );
+        assert_eq!(state.fields["bone_parent"].text, parent_name);
+        state.select_bone(0);
+        state.apply_bone_parent_choice(Some(0));
+        assert!(state.field_errors.contains_key("bone_parent"));
+        state.apply_bone_parent_choice(Some(1));
+        assert!(state.field_errors.contains_key("bone_parent"));
+        state.select_bone(1);
+        state.fields.get_mut("bone_parent").unwrap().text = "None".to_string();
+        state.apply_field("bone_parent");
+        assert_eq!(state.app.asset(id).unwrap().editable.bones[1].parent, None);
+    }
+
+    #[test]
+    fn bones_panel_renders_sliders_and_live_drag() {
+        let mut state = ShellState::default();
+        assert!(state.open_path(fixture("multi")));
+        state.select_bone(1);
+        let id = state.app.active_id().unwrap();
+        let before = state.app.asset(id).unwrap().editable.bones[1].axes[0].value;
+        state.dock.focus(PanelId::Bones);
+        let env = rune::Env::new(true, 1.0);
+        let mut rt = Runtime::new(state, view, (1280.0, 800.0), env);
+        rt.frame(0.0);
+        for key in [
+            "bone-parent-select",
+            "bone-pos-scale-toggle",
+            "input-bone_pos_x",
+            "bone_pos_x-slider",
+            "bone_pos_x-reset",
+            "bone_rot_x-slider",
+            "bone_rot_scale_z-slider",
+        ] {
+            assert!(rt.find(key).is_some(), "missing {key}");
+        }
+        let (x, y) = rt.find("bone_pos_x-slider").expect("slider");
+        rt.pointer_down(x, y);
+        rt.pointer_move(x + 40.0, y);
+        rt.pointer_up(x + 40.0, y);
+        rt.frame(0.016);
+        let asset = rt.state.app.active_asset().unwrap();
+        assert_ne!(asset.editable.bones[1].axes[0].value, before);
+        assert_eq!(asset.undo.undo_depth(), 1);
+
+        let (rx, ry) = rt.find("bone_pos_x-reset").expect("reset button");
+        rt.pointer_down(rx, ry);
+        rt.pointer_up(rx, ry);
+        rt.frame(0.016);
+        let asset = rt.state.app.active_asset().unwrap();
+        assert_eq!(asset.editable.bones[1].axes[0].value, before);
+        assert_eq!(asset.undo.undo_depth(), 2);
     }
 
     #[test]

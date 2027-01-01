@@ -241,13 +241,11 @@ fn selected_gc_index(s: &ShellState) -> Option<usize> {
 pub fn open_options(s: &mut ShellState) {
     s.options = Some(OptionsState::new(s));
     s.wizard = None;
-    s.status = "Options opened".to_string();
 }
 
 pub fn cancel_options(s: &mut ShellState) {
     s.options = None;
     s.wizard = None;
-    s.status = "Options cancelled".to_string();
 }
 
 pub fn apply_options(s: &mut ShellState, save: bool) {
@@ -265,23 +263,21 @@ pub fn apply_options(s: &mut ShellState, save: bool) {
     if save {
         match s.app.save_settings() {
             Ok(path) => {
-                s.status = format!("Options saved to {}", path.display());
                 s.app.log_message(
                     hlam_app::LogLevel::Info,
                     format!("Saved settings to {}", path.display()),
                 );
             }
-            Err(err) => s.status = format!("Options save failed: {err}"),
+            Err(err) => s.notify_error(format!("Options save failed: {err}")),
         }
     } else {
-        s.status = "Options applied".to_string();
+        s.notify("Options applied");
     }
 }
 
 pub fn select_page(s: &mut ShellState, page: OptionsPage) {
     if let Some(opt) = s.options.as_mut() {
         opt.page = page;
-        s.status = format!("Options page {}", page.title());
     }
 }
 
@@ -290,7 +286,7 @@ pub fn toggle_option(s: &mut ShellState, toggle: OptToggle) {
         return;
     };
     let settings = &mut opt.settings;
-    let (label, value) = match toggle {
+    let (_label, _value) = match toggle {
         OptToggle::PauseTimeline => {
             settings.pause_animations_on_timeline_click =
                 !settings.pause_animations_on_timeline_click;
@@ -394,7 +390,6 @@ pub fn toggle_option(s: &mut ShellState, toggle: OptToggle) {
             )
         }
     };
-    s.status = format!("{}: {}", label, if value { "On" } else { "Off" });
 }
 
 pub fn cycle_filter(s: &mut ShellState, kind: FilterKind) {
@@ -408,7 +403,6 @@ pub fn cycle_filter(s: &mut ShellState, kind: FilterKind) {
             } else {
                 TextureFilter::Linear
             };
-            s.status = format!("Min filter: {:?}", opt.settings.min_filter);
         }
         FilterKind::Mag => {
             opt.settings.mag_filter = if opt.settings.mag_filter == TextureFilter::Linear {
@@ -416,7 +410,6 @@ pub fn cycle_filter(s: &mut ShellState, kind: FilterKind) {
             } else {
                 TextureFilter::Linear
             };
-            s.status = format!("Mag filter: {:?}", opt.settings.mag_filter);
         }
         FilterKind::Mipmap => {
             opt.settings.mipmap_filter = match opt.settings.mipmap_filter {
@@ -424,7 +417,6 @@ pub fn cycle_filter(s: &mut ShellState, kind: FilterKind) {
                 MipmapFilter::Point => MipmapFilter::Linear,
                 MipmapFilter::Linear => MipmapFilter::None,
             };
-            s.status = format!("Mipmap filter: {:?}", opt.settings.mipmap_filter);
         }
     }
 }
@@ -432,7 +424,6 @@ pub fn cycle_filter(s: &mut ShellState, kind: FilterKind) {
 pub fn select_color(s: &mut ShellState, index: usize) {
     if let Some(opt) = s.options.as_mut() {
         opt.selected_color = index.min(COLOR_KEYS.len() - 1);
-        s.status = format!("Selected color {}", COLOR_KEYS[opt.selected_color]);
     }
 }
 
@@ -443,7 +434,6 @@ pub fn reset_color(s: &mut ShellState) {
     let name = COLOR_KEYS[opt.selected_color.min(COLOR_KEYS.len() - 1)];
     let default_color = get_color(&ColorSettings::default(), name);
     set_color(&mut opt.colors, name, default_color);
-    s.status = format!("Reset color {name}");
 }
 
 pub fn select_program(s: &mut ShellState, index: usize) {
@@ -451,10 +441,6 @@ pub fn select_program(s: &mut ShellState, index: usize) {
         && index < opt.settings.external_programs.len()
     {
         opt.selected_program = index;
-        s.status = format!(
-            "Selected program {}",
-            opt.settings.external_programs[index].name
-        );
     }
 }
 
@@ -463,8 +449,6 @@ pub fn select_gc(s: &mut ShellState, index: usize) {
         && index < opt.game_configs.configurations().len()
     {
         opt.selected_gc = index;
-        let name = opt.game_configs.configurations()[index].name.clone();
-        s.status = format!("Selected game configuration {name}");
     }
 }
 
@@ -490,12 +474,10 @@ pub fn add_gc(s: &mut ShellState) {
         ..GameConfiguration::default()
     });
     opt.selected_gc = opt.game_configs.configurations().len() - 1;
-    s.status = "Added game configuration".to_string();
 }
 
 pub fn remove_gc(s: &mut ShellState) {
     let Some(index) = selected_gc_index(s) else {
-        s.status = "No game configuration selected".to_string();
         return;
     };
     let Some(opt) = s.options.as_mut() else {
@@ -506,12 +488,10 @@ pub fn remove_gc(s: &mut ShellState) {
     if index > 0 {
         opt.selected_gc = index - 1;
     }
-    s.status = "Removed game configuration".to_string();
 }
 
 pub fn set_default_gc(s: &mut ShellState) {
     let Some(index) = selected_gc_index(s) else {
-        s.status = "No game configuration selected".to_string();
         return;
     };
     let Some(opt) = s.options.as_mut() else {
@@ -519,7 +499,6 @@ pub fn set_default_gc(s: &mut ShellState) {
     };
     let id = opt.game_configs.configurations()[index].id.clone();
     opt.game_configs.set_default_configuration(Some(&id));
-    s.status = "Set default game configuration".to_string();
 }
 
 pub fn open_wizard(s: &mut ShellState) {
@@ -542,12 +521,10 @@ pub fn open_wizard(s: &mut ShellState) {
         chosen: Vec::new(),
         scanned: false,
     });
-    s.status = "Auto-detect Game Configurations wizard opened".to_string();
 }
 
 pub fn cancel_wizard(s: &mut ShellState) {
     s.wizard = None;
-    s.status = "Auto-detect wizard cancelled".to_string();
 }
 
 pub fn wizard_scan(s: &mut ShellState) {
@@ -556,13 +533,11 @@ pub fn wizard_scan(s: &mut ShellState) {
     };
     let game_dir = wizard.game_dir.clone();
     let found = scan_game_directory(std::path::Path::new(&game_dir));
-    let count = found.len();
     if let Some(wizard) = s.wizard.as_mut() {
         wizard.detected = found;
         wizard.chosen.clear();
         wizard.scanned = true;
     }
-    s.status = format!("Scan found {count} game(s)");
 }
 
 pub fn wizard_add_found(s: &mut ShellState, index: usize) {
@@ -576,8 +551,7 @@ pub fn wizard_add_found(s: &mut ShellState, index: usize) {
             .iter()
             .any(|g| g.mod_directory == game.mod_directory)
         {
-            wizard.chosen.push(game.clone());
-            s.status = format!("Added {} to configurations to add", game.name);
+            wizard.chosen.push(game);
         }
     }
 }
@@ -588,13 +562,12 @@ pub fn wizard_remove_chosen(s: &mut ShellState, index: usize) {
     };
     if index < wizard.chosen.len() {
         let game = wizard.chosen.remove(index);
-        wizard.detected.push(game.clone());
+        wizard.detected.push(game);
         wizard.detected.sort_by(|a, b| {
             a.name
                 .to_ascii_lowercase()
                 .cmp(&b.name.to_ascii_lowercase())
         });
-        s.status = format!("Removed {} from configurations to add", game.name);
     }
 }
 
@@ -627,7 +600,6 @@ pub fn wizard_finish(s: &mut ShellState) {
     if added > 0 {
         opt.selected_gc = opt.game_configs.configurations().len() - 1;
     }
-    s.status = format!("Added {added} game configuration(s)");
 }
 
 pub fn apply_aux_field(

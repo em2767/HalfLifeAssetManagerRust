@@ -191,7 +191,7 @@ fn t_border() -> Color {
 
 pub fn open_background_color_picker(s: &mut ShellState) {
     let Some(asset) = s.app.active_asset() else {
-        s.status = "No active asset for color picker".to_string();
+        s.notify_warning("No active asset for color picker");
         return;
     };
     let bg = asset.scene.background_color;
@@ -200,7 +200,7 @@ pub fn open_background_color_picker(s: &mut ShellState) {
 
 pub fn open_ground_color_picker(s: &mut ShellState) {
     let Some(asset) = s.app.active_asset() else {
-        s.status = "No active asset for color picker".to_string();
+        s.notify_warning("No active asset for color picker");
         return;
     };
     let g = asset.scene.ground_color;
@@ -218,7 +218,7 @@ pub fn open_ground_color_picker(s: &mut ShellState) {
 
 pub fn open_light_color_picker(s: &mut ShellState) {
     let Some(asset) = s.app.active_asset() else {
-        s.status = "No active asset for color picker".to_string();
+        s.notify_warning("No active asset for color picker");
         return;
     };
     let c = asset.scene.sky_light.color;
@@ -251,7 +251,6 @@ fn open_picker(s: &mut ShellState, target: ColorTarget, rgba: [f32; 4]) {
     state.set_from_rgba(original);
     s.color_picker = Some(state);
     sync_picker_fields(s);
-    s.status = format!("Color picker: {}", target.label());
     s.bump_frame();
 }
 
@@ -334,11 +333,11 @@ pub fn confirm_color_picker(s: &mut ShellState) {
     };
     let rgb = picker.rgb();
     let alpha = picker.target.supports_alpha().then_some(picker.a);
-    s.status = format!(
+    s.notify(format!(
         "{} set to {}",
         picker.target.label(),
         format_hex(rgb, alpha)
-    );
+    ));
     s.refresh_menus();
 }
 
@@ -347,7 +346,6 @@ pub fn cancel_color_picker(s: &mut ShellState) {
         return;
     };
     write_target(s, &picker.target, picker.original);
-    s.status = "Color picker cancelled".to_string();
 }
 
 fn reset_color_picker(s: &mut ShellState) {
@@ -378,7 +376,6 @@ fn reset_color_picker(s: &mut ShellState) {
         picker.set_from_rgba(rgba);
     }
     apply_live(s);
-    s.status = format!("Reset {}", target.label());
 }
 
 /// Handles Apply on the picker's hex/RGB text fields (called from `ShellState::apply_field`).

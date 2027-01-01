@@ -201,9 +201,16 @@ impl ScriptBuilder {
         self.t += 0.25;
     }
 
+    fn select_input_text(&mut self, key: &str) {
+        let t = self.t;
+        self.event(format!(
+            "{{\"t\":{t},\"type\":\"triple-click\",\"key\":\"input-{key}\"}}"
+        ));
+        self.t += 0.6;
+    }
+
     fn field(&mut self, key: &str, text: &str) {
-        self.tap(&format!("input-{key}"));
-        self.tap(&format!("input-{key}"));
+        self.select_input_text(key);
         let t = self.t;
         let escaped = text.replace('\\', "\\\\").replace('"', "\\\"");
         let chars = text.chars().count().max(1) as f64;
@@ -215,7 +222,7 @@ impl ScriptBuilder {
     }
 
     fn type_into(&mut self, key: &str, text: &str) {
-        self.tap(&format!("input-{key}"));
+        self.select_input_text(key);
         let t = self.t;
         let escaped = text.replace('\\', "\\\\").replace('"', "\\\"");
         let chars = text.chars().count().max(1) as f64;
@@ -310,7 +317,6 @@ fn flow_cases(root: &Path, scratch: &Path, flow: &str) -> Result<Vec<FlowCase>, 
             .has("\"key\": \"viewport-empty\"")
             .has("\"key\": \"dock-tab-Scene\"")
             .has("\"key\": \"panel-body-Scene\"")
-            .has("\"key\": \"status-text\"")
             .has("No asset loaded")]),
         "file-menu" => {
             let dir = scratch.join("ui-file-menu");
@@ -358,21 +364,19 @@ fn flow_cases(root: &Path, scratch: &Path, flow: &str) -> Result<Vec<FlowCase>, 
                 "[{\"t\":0.1,\"type\":\"tap\",\"key\":\"dock-hide-Scene\"}]".to_string(),
                 1.0,
             )
-            .has("Hid panel Scene")
-            .lacks("\"key\": \"panel-body-Scene\""),
+            .lacks("\"key\": \"panel-body-Scene\"")
+            .lacks("\"key\": \"dock-tab-Scene\""),
             FlowCase::new(
                 "restore",
                 "[{\"t\":0.1,\"type\":\"tap\",\"key\":\"dock-hide-Scene\"},{\"t\":0.3,\"menu\":\"view-panel-Scene\"}]".to_string(),
                 0.6,
             )
-            .has("Shown panel Scene")
             .has("\"key\": \"panel-body-Scene\""),
             FlowCase::new(
                 "dragdrop",
                 "[{\"t\":0.1,\"type\":\"drag\",\"key\":\"dock-tab-Model-Display\",\"to\":\"dock-group-Cameras\",\"dur\":0.3}]".to_string(),
                 1.4,
             )
-            .has("Moved panel Model Display into Cameras")
             .has("\"key\": \"panel-body-Model-Display\"")
             .lacks("\"key\": \"panel-body-Cameras\""),
             FlowCase::new(
@@ -380,7 +384,6 @@ fn flow_cases(root: &Path, scratch: &Path, flow: &str) -> Result<Vec<FlowCase>, 
                 "[{\"t\":0.1,\"type\":\"tap\",\"key\":\"dock-hide-Scene\"},{\"t\":0.3,\"menu\":\"view-reset-layout\"}]".to_string(),
                 0.6,
             )
-            .has("Dock layout reset")
             .has("\"key\": \"panel-body-Scene\"")
             .has("\"key\": \"dock-tab-Lighting\""),
         ]),
@@ -400,12 +403,11 @@ fn flow_cases(root: &Path, scratch: &Path, flow: &str) -> Result<Vec<FlowCase>, 
             FlowCase::new(
                 "scrub",
                 format!(
-                    "[{},{{\"t\":0.3,\"type\":\"tap\",\"key\":\"timeline-play\"}},{{\"t\":0.4,\"type\":\"drag\",\"key\":\"timeline-track\",\"to\":\"timeline-end\",\"dur\":0.2}}]",
+                    "[{},{{\"t\":0.3,\"type\":\"tap\",\"key\":\"timeline-play\"}},{{\"t\":0.4,\"type\":\"drag\",\"key\":\"timeline-track\",\"to\":\"timeline-frame\",\"dur\":0.2}}]",
                     open_events(0.1, &fixture_mdl(root, "multi"))
                 ),
                 0.9,
             )
-            .has("Scrub frame")
             .has("\"text\": \"Paused\"")
             .has("\"key\": \"timeline-track\"")
             .has("\"key\": \"timeline-frame\"")
@@ -441,11 +443,9 @@ fn flow_cases(root: &Path, scratch: &Path, flow: &str) -> Result<Vec<FlowCase>, 
             Ok(vec![
                 FlowCase::new("scene", scene_script, scene_at)
                     .has("\"key\": \"panel-body-Scene\"")
-                    .has("Toggled EyePosition")
                     .has("Mode: Wireframe | Ground: Off | Bones: On | Hitboxes: On | Attachments: Off | Eye: On | BBox: Off | Crosshair: Off | Shadow: Off"),
                 FlowCase::new("model-display", display_script, display_at)
                     .has("\"key\": \"panel-body-Model-Display\"")
-                    .has("Toggled colors by attachment")
                     .has("Mode: SmoothShaded | Backface: Off | Chromify: On | Attachment colors: On | Overlay: Off")
                     .has("Mode: SmoothShaded"),
             ])
@@ -469,7 +469,6 @@ fn flow_cases(root: &Path, scratch: &Path, flow: &str) -> Result<Vec<FlowCase>, 
                 .has("\"key\": \"panel-body-Sequences\"")
                 .has("0: edited")
                 .has("1: frame 1 id 777")
-                .has("Redo: Add event")
                 .has("Seq 0: edited | FPS 48.00 | Flags 0x0 | Frames 2 | Events 3 | Selected event 2")])
         }
         "bodyparts" => {
@@ -482,7 +481,6 @@ fn flow_cases(root: &Path, scratch: &Path, flow: &str) -> Result<Vec<FlowCase>, 
             let (script, at) = s.finish(0.8);
             Ok(vec![FlowCase::new("bodyparts", script, at)
                 .has("\"key\": \"panel-body-Body-Parts\"")
-                .has("Edited: Change model name")
                 .has("Body: upper=1, lower=0 | Skin 1 | Model 0:1 upper_renamed")
                 .has("upper: 1")
                 .has("Skin 1")])
@@ -512,7 +510,6 @@ fn flow_cases(root: &Path, scratch: &Path, flow: &str) -> Result<Vec<FlowCase>, 
             Ok(vec![FlowCase::new("textures", script, at)
                 .has("\"key\": \"panel-body-Textures\"")
                 .has("\"key\": \"texture-preview\"")
-                .has("Edited: Import texture (imported)")
                 .has("Texture 0: multi_renamed.bmp | 16x16 | Flags 0x44 | Chromify: On | Overlay: On | Colormap 128..64")])
         }
         "bones" => {
@@ -539,11 +536,11 @@ fn flow_cases(root: &Path, scratch: &Path, flow: &str) -> Result<Vec<FlowCase>, 
                 FlowCase::new("bones", bones_script, bones_at)
                     .has("\"key\": \"panel-body-Bones\"")
                     .has("1: spine_renamed")
-                    .has("Bone 1: spine_renamed | Parent None | Flags 0x3")
-                    .has("Edited: Change bone properties"),
+                    .has("Bone 1: spine_renamed | Parent: None (root) | Flags 0x3 (Normals | Vertices)")
+                    .has("\"key\": \"bone_pos_x-slider\"")
+                    .has("\"key\": \"bone_pos_x-reset\""),
                 FlowCase::new("model-data", data_script, data_at)
                     .has("\"key\": \"panel-body-Model-Data\"")
-                    .has("Redo: Change clipping box")
                     .has("Eye 4.00, 5.00, 6.00 | Min -2.00, -3.00, -4.00 | Max 4.00, 4.00, 4.00 | CMin -5.00, -5.00, -5.00 | CMax 12.00, 13.00, 14.00 | Flags 0x00000020"),
             ])
         }
@@ -561,7 +558,6 @@ fn flow_cases(root: &Path, scratch: &Path, flow: &str) -> Result<Vec<FlowCase>, 
             let (script, at) = s.finish(0.8);
             Ok(vec![FlowCase::new("cameras", script, at)
                 .has("\"key\": \"panel-body-Cameras\"")
-                .has("Camera FOV 75.0")
                 .has("Kind: Free Look | FOV: 75.0")
                 .has("Saved view: Yes")])
         }
@@ -569,19 +565,34 @@ fn flow_cases(root: &Path, scratch: &Path, flow: &str) -> Result<Vec<FlowCase>, 
             let mut s = ScriptBuilder::new();
             s.open(&fixture_mdl(root, "multi"));
             s.tap("timeline-play");
-            s.tap("timeline-zoom-in");
-            s.tap("timeline-tick-up");
             s.tap("timeline-pause-on-click");
             s.tap("timeline-play");
-            s.drag_to("timeline-track", "timeline-end", 0.2);
+            s.drag_to("timeline-track", "timeline-frame", 0.2);
             s.tap("timeline-play");
+            s.drag_to("timeline-track", "timeline-frame", 0.2);
+            s.tap("timeline-prev");
+            s.tap("timeline-next");
+            s.tap("timeline-prev");
+            s.tap("timeline-skip-back");
+            s.tap("timeline-skip-forward");
+            s.tap("timeline-loop");
+            s.tap("timeline-speed-up");
             let (script, at) = s.finish(1.0);
             Ok(vec![FlowCase::new("timeline-full", script, at)
-                .has("Animation paused")
-                .has("Zoom 1.5x")
-                .has("75 Hz")
+                .has("\"key\": \"timeline-skip-back\"")
+                .has("\"key\": \"timeline-prev\"")
+                .has("\"key\": \"timeline-next\"")
+                .has("\"key\": \"timeline-skip-forward\"")
+                .has("\"key\": \"timeline-loop\"")
+                .has("Loop: Off")
+                .has("\"key\": \"timeline-speed\"")
+                .has("\"key\": \"timeline-speed-up\"")
+                .has("\"key\": \"input-timeline_speed\"")
+                .lacks("\"key\": \"timeline-zoom\"")
+                .lacks("\"key\": \"timeline-tickrate\"")
                 .has("Pause on click: Off")
                 .has("Events: 2 @ 0, 0")
+                .has("Frame 0.0 / 1")
                 .has("\"text\": \"Paused\"")])
         }
         "validation" => {
@@ -605,9 +616,7 @@ fn flow_cases(root: &Path, scratch: &Path, flow: &str) -> Result<Vec<FlowCase>, 
             unique.open(&fixture_mdl(root, "multi"));
             unique.tap("dock-tab-Bones");
             unique.tap("bone-select-1");
-            unique.tap("input-bone_name");
-            unique.type_into("bone_name", "root");
-            unique.tap("apply-bone_name");
+            unique.field("bone_name", "root");
             let (unique_script, unique_at) = unique.finish(1.0);
 
             let mut recover = ScriptBuilder::new();
@@ -625,15 +634,14 @@ fn flow_cases(root: &Path, scratch: &Path, flow: &str) -> Result<Vec<FlowCase>, 
             Ok(vec![
                 FlowCase::new("numeric-error", numeric_script, numeric_at)
                     .has("\"key\": \"error-eye\"")
-                    .has("Error: Eye position must have three numbers"),
+                    .has("Eye position must have three numbers"),
                 FlowCase::new("range-error", range_script, range_at)
                     .has("\"key\": \"error-eye\"")
-                    .has("Error: Eye position X must be between -16384 and 16384"),
+                    .has("Eye position X must be between -16384 and 16384"),
                 FlowCase::new("unique-name-error", unique_script, unique_at)
                     .has("\"key\": \"error-bone_name\"")
-                    .has("Error: Bone name must be unique"),
+                    .has("Bone name must be unique"),
                 FlowCase::new("recover", recover_script, recover_at)
-                    .has("Edited: Change eye position")
                     .has("Eye 4.00, 5.00, 6.00")
                     .lacks("\"key\": \"error-eye\""),
             ])
@@ -713,7 +721,6 @@ fn flow_cases(root: &Path, scratch: &Path, flow: &str) -> Result<Vec<FlowCase>, 
                     .has("Root position 2.00, 2.00, 3.00 | Angles 10.00, 20.00, 30.00 | Scale 2.00, 2.00, 2.00 | Origin offset 0.00, 0.00, 0.00"),
                 FlowCase::new("attachments", attach_script, attach_at)
                     .has("\"key\": \"panel-body-Attachments\"")
-                    .has("Edited: Remove attachment")
                     .has("Attachment 0: renamed_attach | bone 0 | origin 4.00, 5.00, 6.00"),
                 FlowCase::new("hitboxes", hitbox_script, hitbox_at)
                     .has("\"key\": \"panel-body-Hitboxes\"")
@@ -724,7 +731,6 @@ fn flow_cases(root: &Path, scratch: &Path, flow: &str) -> Result<Vec<FlowCase>, 
                     .has("Preview value 0.50"),
                 FlowCase::new("pose", pose_script, pose_at)
                     .has("\"key\": \"panel-body-Pose-Parameters\"")
-                    .has("Pose value 0.75")
                     .has("Pose 0: body = 0.75"),
                 FlowCase::new("scene-extra", scene_extra_script, scene_extra_at)
                     .has("\"key\": \"panel-body-Background\"")
@@ -751,7 +757,6 @@ fn flow_cases(root: &Path, scratch: &Path, flow: &str) -> Result<Vec<FlowCase>, 
             Ok(vec![FlowCase::new("files", script, at)
                 .has("\"key\": \"panel-body-File-Browser\"")
                 .has("basic.mdl - Half-Life Asset Manager")
-                .has("File browser refreshed")
                 .has("Dir: fixtures/models")])
         }
         "dialogs" => {
@@ -785,17 +790,14 @@ fn flow_cases(root: &Path, scratch: &Path, flow: &str) -> Result<Vec<FlowCase>, 
                     .has("\"key\": \"qc-dialog\"")
                     .has("\"key\": \"qc-data-text\"")
                     .has("== Bones ==")
-                    .has("== Sequences ==")
-                    .has("QC Data dialog opened"),
+                    .has("== Sequences =="),
                 FlowCase::new("uv", uv_script, uv_at)
                     .has("\"key\": \"uv-dialog\"")
                     .has("\"key\": \"uv-preview\"")
-                    .has("Texture: multi_a.bmp | Image scale: 200% | Line width: 2.0")
-                    .has("Exported UV image to"),
+                    .has("Texture: multi_a.bmp | Image scale: 200% | Line width: 2.0"),
                 FlowCase::new("about", about_script, about_at)
                     .has("\"key\": \"about-dialog\"")
-                    .has("Half-Life Asset Manager 1.0.0 (Rust + Rune rewrite)")
-                    .has("About dialog opened"),
+                    .has("Half-Life Asset Manager 1.0.1 (Rust + Rune rewrite)"),
             ])
         }
         "options" => {
@@ -821,6 +823,7 @@ fn flow_cases(root: &Path, scratch: &Path, flow: &str) -> Result<Vec<FlowCase>, 
             edit.field("opt_external_exe", "cmd.exe");
             edit.field("opt_external_args", "/C exit 0");
             edit.tap("options-apply");
+            edit.tap("dock-tab-Messages");
             let (edit_script, edit_at) = edit.finish(1.0);
 
             let mut persisted = ScriptBuilder::new();
@@ -843,6 +846,7 @@ fn flow_cases(root: &Path, scratch: &Path, flow: &str) -> Result<Vec<FlowCase>, 
             persisted.field("opt_sound_events", "1004, 5008");
             persisted.tap("opt-auto-viewmodels");
             persisted.tap("options-apply");
+            persisted.tap("dock-tab-Messages");
             let (persisted_script, persisted_at) = persisted.finish(1.0);
 
             let mut reloaded = ScriptBuilder::new();
@@ -851,10 +855,10 @@ fn flow_cases(root: &Path, scratch: &Path, flow: &str) -> Result<Vec<FlowCase>, 
 
             Ok(vec![
                 FlowCase::new("edit-save", edit_script, edit_at)
-                    .has("Options saved to")
-                    .has("144 Hz"),
+                    .has("\"key\": \"panel-body-Messages\"")
+                    .has("Saved settings to"),
                 FlowCase::new("persisted-and-more", persisted_script, persisted_at)
-                    .has("Options saved to"),
+                    .has("Saved settings to"),
                 FlowCase::new("reloaded", reloaded_script, reloaded_at)
                     .has("\"key\": \"options-dialog\"")
                     .has("TickRate: 144")
@@ -891,9 +895,10 @@ fn flow_cases(root: &Path, scratch: &Path, flow: &str) -> Result<Vec<FlowCase>, 
             s.tap("opt-gc-select-0");
             s.tap("opt-gc-default");
             s.tap("options-apply");
+            s.tap("dock-tab-Messages");
             let (script, at) = s.finish(1.0);
             Ok(vec![FlowCase::new("gameconfigs", script, at)
-                .has("Options saved to")])
+                .has("Saved settings to")])
         }
         "external" => {
             let mut prompt = ScriptBuilder::new();
@@ -909,6 +914,7 @@ fn flow_cases(root: &Path, scratch: &Path, flow: &str) -> Result<Vec<FlowCase>, 
             let mut confirm = ScriptBuilder::new();
             confirm.menu("tools-crowbar");
             confirm.tap("external-confirm");
+            confirm.tap("dock-tab-Messages");
             let (confirm_script, confirm_at) = confirm.finish(1.0);
 
             let mut no_prompt = ScriptBuilder::new();
@@ -917,6 +923,7 @@ fn flow_cases(root: &Path, scratch: &Path, flow: &str) -> Result<Vec<FlowCase>, 
             no_prompt.tap("opt-prompt-external");
             no_prompt.tap("options-apply");
             no_prompt.menu("tools-crowbar");
+            no_prompt.tap("dock-tab-Messages");
             let (no_prompt_script, no_prompt_at) = no_prompt.finish(1.0);
 
             let basic_path = fixture_mdl(root, "basic");
@@ -941,12 +948,13 @@ fn flow_cases(root: &Path, scratch: &Path, flow: &str) -> Result<Vec<FlowCase>, 
             forwarding.tap("options-apply");
             forwarding.menu("file-open");
             forwarding.answer_dialog(&forward);
+            forwarding.tap("dock-tab-Messages");
             let (forward_script, forward_at) = forwarding.finish(1.0);
 
             Ok(vec![
                 FlowCase::new("crowbar-prompt", prompt_script, prompt_at)
                     .has("\"key\": \"external-dialog\"")
-                    .has("Confirm launch of Crowbar"),
+                    .has("Launch Crowbar (De)compiler?"),
                 FlowCase::new("crowbar-confirm", confirm_script, confirm_at)
                     .has("Launched Crowbar (De)compiler"),
                 FlowCase::new("crowbar-no-prompt", no_prompt_script, no_prompt_at)

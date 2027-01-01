@@ -100,6 +100,7 @@ pub(super) fn field_row_with_label_width(
         .label(label.to_string())
         .placeholder(placeholder, t.text_secondary)
         .single_line()
+        .select_all_on_focus(true)
         .align_y(rune::Align::Center)
         .color(t.text)
         .grow(1.0)
@@ -109,7 +110,8 @@ pub(super) fn field_row_with_label_width(
         .radius(radius::SM)
         .fill(t.control_track)
         .border(1.0, t.card_border)
-        .on_edit(move |st: &mut ShellState| st.fields.entry(key.to_string()).or_default());
+        .on_edit(move |st: &mut ShellState| st.fields.entry(key.to_string()).or_default())
+        .on_submit(move |st: &mut ShellState, _: &mut Tx| st.apply_field(key));
     let mut column = col().key(format!("field-{key}")).w_full().gap(1.0).child(
         row()
             .key(format!("field-controls-{key}"))
@@ -194,6 +196,7 @@ fn compact_field_row_inner(
         .label(label.to_string())
         .placeholder(placeholder, t.text_secondary)
         .single_line()
+        .select_all_on_focus(true)
         .align_y(rune::Align::Center)
         .color(t.text)
         .grow(1.0)
@@ -203,7 +206,8 @@ fn compact_field_row_inner(
         .radius(radius::SM)
         .fill(t.control_track)
         .border(1.0, t.card_border)
-        .on_edit(move |st: &mut ShellState| st.fields.entry(key.to_string()).or_default());
+        .on_edit(move |st: &mut ShellState| st.fields.entry(key.to_string()).or_default())
+        .on_submit(move |st: &mut ShellState, _: &mut Tx| st.apply_field(key));
     let mut controls = row()
         .key(format!("field-controls-{key}"))
         .w_full()
@@ -486,7 +490,6 @@ fn model_display_panel(asset: &AssetDocument, t: &tok::Theme) -> El {
                     asset.scene.enable_backface_culling = !asset.scene.enable_backface_culling;
                 }
                 st.bump_frame();
-                st.status = "Toggled backface culling".to_string();
             }),
         )
         .child(
@@ -501,7 +504,6 @@ fn model_display_panel(asset: &AssetDocument, t: &tok::Theme) -> El {
                     asset.scene.chromify_textures = !asset.scene.chromify_textures;
                 }
                 st.bump_frame();
-                st.status = "Toggled chromify textures".to_string();
             }),
         )
         .child(
@@ -519,7 +521,6 @@ fn model_display_panel(asset: &AssetDocument, t: &tok::Theme) -> El {
                     asset.scene.colors_by_attachment = !asset.scene.colors_by_attachment;
                 }
                 st.bump_frame();
-                st.status = "Toggled colors by attachment".to_string();
             }),
         )
         .child(
@@ -534,7 +535,6 @@ fn model_display_panel(asset: &AssetDocument, t: &tok::Theme) -> El {
                     asset.scene.show_shadow = !asset.scene.show_shadow;
                 }
                 st.bump_frame();
-                st.status = "Toggled shadows".to_string();
             }),
         )
         .child(
@@ -552,7 +552,6 @@ fn model_display_panel(asset: &AssetDocument, t: &tok::Theme) -> El {
                     asset.scene.fix_shadow_z_fighting = !asset.scene.fix_shadow_z_fighting;
                 }
                 st.bump_frame();
-                st.status = "Toggled fix shadow Z fighting".to_string();
             }),
         );
     col()
@@ -1518,7 +1517,6 @@ fn textures_panel(s: &ShellState, asset: &AssetDocument, t: &tok::Theme) -> El {
                 st.selected_texture = index;
                 st.texture_mesh = 0;
                 st.open_select = None;
-                st.status = format!("Selected texture {index}");
                 st.bump_frame();
             },
         ));
@@ -1534,7 +1532,6 @@ fn textures_panel(s: &ShellState, asset: &AssetDocument, t: &tok::Theme) -> El {
             format!("{:.2}", s.texture_scale),
             |st, value| {
                 st.texture_scale = value.clamp(0.1, 20.0);
-                st.status = format!("Texture scale {:.2}", st.texture_scale);
             },
         ))
         .child(select_trigger(
@@ -1561,7 +1558,6 @@ fn textures_panel(s: &ShellState, asset: &AssetDocument, t: &tok::Theme) -> El {
             |st, index| {
                 st.texture_mesh = index;
                 st.open_select = None;
-                st.status = format!("Texture mesh {index}");
                 st.bump_frame();
             },
         ));
@@ -1580,10 +1576,6 @@ fn textures_panel(s: &ShellState, asset: &AssetDocument, t: &tok::Theme) -> El {
                 |st| {
                     st.texture_show_uv = !st.texture_show_uv;
                     st.bump_frame();
-                    st.status = format!(
-                        "Show UV map {}",
-                        if st.texture_show_uv { "On" } else { "Off" }
-                    );
                 },
             ))
             .child(check_box(
@@ -1601,10 +1593,6 @@ fn textures_panel(s: &ShellState, asset: &AssetDocument, t: &tok::Theme) -> El {
                 |st| {
                     st.texture_antialias = !st.texture_antialias;
                     st.bump_frame();
-                    st.status = format!(
-                        "Anti-alias lines {}",
-                        if st.texture_antialias { "On" } else { "Off" }
-                    );
                 },
             )),
     );
@@ -1662,7 +1650,6 @@ fn textures_panel(s: &ShellState, asset: &AssetDocument, t: &tok::Theme) -> El {
                     asset.scene.chromify_textures = !asset.scene.chromify_textures;
                 }
                 st.bump_frame();
-                st.status = "Toggled chromify textures".to_string();
             },
         ));
 
@@ -1683,7 +1670,6 @@ fn textures_panel(s: &ShellState, asset: &AssetDocument, t: &tok::Theme) -> El {
                     asset.editable.top_color = value;
                 }
                 st.app.mark_modified(id);
-                st.status = format!("Colormap top {value}");
             },
         ))
         .child(compact_field_row(s, "top_color", "Top", "0", t))
@@ -1700,7 +1686,6 @@ fn textures_panel(s: &ShellState, asset: &AssetDocument, t: &tok::Theme) -> El {
                     asset.editable.bottom_color = value;
                 }
                 st.app.mark_modified(id);
-                st.status = format!("Colormap bottom {value}");
             },
         ))
         .child(compact_field_row(s, "bottom_color", "Bottom", "0", t));
@@ -1805,62 +1790,477 @@ fn model_data_panel(s: &ShellState, asset: &AssetDocument, t: &tok::Theme) -> El
         .child(summary(t, "model-data-summary", data_summary))
 }
 
+fn bone_parent_label(
+    bones: &[hlam_core::editable::StudioBone],
+    parent: Option<hlam_core::ids::BoneId>,
+) -> String {
+    match parent {
+        None => "None (root)".to_string(),
+        Some(id) => {
+            let index = id.index();
+            match bones.get(index) {
+                Some(bone) => format!("{} ({index})", bone.name),
+                None => format!("Invalid ({index})"),
+            }
+        }
+    }
+}
+
+fn bone_flags_decoded(flags: i32) -> String {
+    let known = hlam_core::flags::STUDIO_HAS_NORMALS
+        | hlam_core::flags::STUDIO_HAS_VERTICES
+        | hlam_core::flags::STUDIO_HAS_BBOX
+        | hlam_core::flags::STUDIO_HAS_CHROME;
+    let mut names: Vec<String> = Vec::new();
+    for (mask, name) in [
+        (hlam_core::flags::STUDIO_HAS_NORMALS, "Normals"),
+        (hlam_core::flags::STUDIO_HAS_VERTICES, "Vertices"),
+        (hlam_core::flags::STUDIO_HAS_BBOX, "BBox"),
+        (hlam_core::flags::STUDIO_HAS_CHROME, "Chrome"),
+    ] {
+        if flags & mask != 0 {
+            names.push(name.to_string());
+        }
+    }
+    let unknown = flags & !known;
+    if unknown != 0 {
+        names.push(format!("Other 0x{unknown:X}"));
+    }
+    if names.is_empty() {
+        "None".to_string()
+    } else {
+        names.join(" | ")
+    }
+}
+
+fn bone_axis_range(
+    asset: &AssetDocument,
+    axis: usize,
+    use_scale: bool,
+    original: f32,
+) -> (f32, f32) {
+    let bones = &asset.editable.bones;
+    let originals = &asset.original_bones;
+    if use_scale {
+        let group_start = if axis < 3 { 0 } else { 3 };
+        let fallback = bones
+            .iter()
+            .chain(originals.iter())
+            .flat_map(|bone| bone.axes[group_start..group_start + 3].iter())
+            .map(|axis_data| axis_data.scale.abs())
+            .fold(0.0_f32, f32::max);
+        let default_mag = if axis < 3 { 1.0 } else { 1.0e-4 };
+        let mag = if original.abs() > 0.0 {
+            original.abs()
+        } else {
+            fallback.max(default_mag)
+        };
+        (original - 2.0 * mag, original + 2.0 * mag)
+    } else if axis < 3 {
+        let bbox = asset
+            .editable
+            .bounding_min
+            .abs()
+            .max(asset.editable.bounding_max.abs())
+            .to_array()
+            .into_iter()
+            .fold(0.0_f32, f32::max);
+        let max_abs = bones
+            .iter()
+            .chain(originals.iter())
+            .flat_map(|bone| bone.axes[0..3].iter())
+            .map(|axis_data| axis_data.value.abs())
+            .fold(bbox, f32::max);
+        let bound = (max_abs * 1.25).max(1.0);
+        (-bound, bound)
+    } else {
+        let max_abs = bones
+            .iter()
+            .chain(originals.iter())
+            .flat_map(|bone| bone.axes[3..6].iter())
+            .map(|axis_data| axis_data.value.abs())
+            .fold(std::f32::consts::PI, f32::max);
+        let bound = (max_abs * 1.25).max(std::f32::consts::PI);
+        (-bound, bound)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn bone_axis_row(
+    s: &ShellState,
+    t: &tok::Theme,
+    asset: &AssetDocument,
+    index: usize,
+    field_key: &'static str,
+    short_label: &str,
+    axis: usize,
+    use_scale: bool,
+) -> El {
+    let Some(edit) = s.fields.get(field_key) else {
+        return col();
+    };
+    let Some(bone) = asset.editable.bones.get(index) else {
+        return col();
+    };
+    let original = asset.original_bones.get(index).unwrap_or(bone);
+    let value = if use_scale {
+        bone.axes[axis].scale
+    } else {
+        bone.axes[axis].value
+    };
+    let original_value = if use_scale {
+        original.axes[axis].scale
+    } else {
+        original.axes[axis].value
+    };
+    let label = super::editing::bone_axis_label(axis, use_scale);
+    let (lo, hi) = bone_axis_range(asset, axis, use_scale, original_value);
+    let span = (hi - lo).max(1.0e-12);
+    let frac = ((value - lo) / span).clamp(0.0, 1.0);
+    let is_original = (value - original_value).abs() <= original_value.abs().max(1.0) * 1.0e-7;
+    let accent = tok::accent(0, false);
+    let input = text_input(edit, type_::BODY)
+        .key(format!("input-{field_key}"))
+        .label(label.to_string())
+        .placeholder("0", t.text_secondary)
+        .single_line()
+        .select_all_on_focus(true)
+        .align_y(rune::Align::Center)
+        .color(t.text)
+        .w(62.0)
+        .h(20.0)
+        .px(4.0)
+        .radius(radius::SM)
+        .fill(t.control_track)
+        .border(1.0, t.card_border)
+        .on_edit(move |st: &mut ShellState| st.fields.entry(field_key.to_string()).or_default())
+        .on_submit(move |st: &mut ShellState, _: &mut Tx| st.apply_field(field_key));
+    let id = asset.id;
+    let slider = el()
+        .key(format!("{field_key}-slider"))
+        .role("slider")
+        .label(label.to_string())
+        .grow(1.0)
+        .min_w(34.0)
+        .h(16.0)
+        .radius(8.0)
+        .fill(t.control_track)
+        .hit()
+        .on_drag(move |st: &mut ShellState, d: &mut Drag, _: &mut Tx| {
+            if d.w <= 0.0 {
+                return;
+            }
+            let frac = (d.x / d.w).clamp(0.0, 1.0);
+            let value = lo + frac * (hi - lo);
+            st.drag_bone_axis(id, index, axis, use_scale, value, d.phase);
+        })
+        .child(
+            el().key(format!("{field_key}-slider-fill"))
+                .h_full()
+                .w_frac(frac)
+                .radius(8.0)
+                .fill(accent),
+        );
+    let reset = el()
+        .key(format!("{field_key}-reset"))
+        .role("button")
+        .label(format!("Reset {label} to original"))
+        .disabled(is_original)
+        .focusable(!is_original)
+        .h(20.0)
+        .px(4.0)
+        .center()
+        .radius(radius::SM)
+        .fill(t.control_track)
+        .hover(t.hover)
+        .on_press(move |st: &mut ShellState, _: &mut Tx| {
+            st.reset_bone_axis(axis, use_scale);
+        })
+        .child(text("Reset").font(type_::LABEL).color(if is_original {
+            t.text_secondary
+        } else {
+            t.text
+        }));
+    let mut controls = row()
+        .key(format!("bone-axis-{field_key}"))
+        .w_full()
+        .gap(4.0)
+        .center_y()
+        .child(
+            text(short_label.to_string())
+                .key(format!("bone-axis-label-{field_key}"))
+                .w(68.0)
+                .shrink()
+                .font(type_::LABEL)
+                .color(t.text_secondary),
+        )
+        .child(input)
+        .child(slider)
+        .child(reset);
+    if let Some(controller) = bone.axes[axis]
+        .controller
+        .map(|controller| controller.index())
+    {
+        controls = controls.child(
+            text(format!("c{controller}"))
+                .key(format!("bone-axis-controller-{field_key}"))
+                .font(type_::LABEL)
+                .color(t.text_secondary),
+        );
+    }
+    let mut column = col()
+        .key(format!("bone-axis-cell-{field_key}"))
+        .w_full()
+        .gap(1.0)
+        .child(controls);
+    if let Some(error) = s.field_errors.get(field_key) {
+        column = column.child(
+            text(error.clone())
+                .key(format!("error-{field_key}"))
+                .font(type_::LABEL)
+                .color(Color::srgb_u8(237, 92, 92)),
+        );
+    }
+    column
+}
+
+fn bone_axis_pair(left: El, right: Option<El>) -> El {
+    row()
+        .w_full()
+        .gap(8.0)
+        .items_start()
+        .child(cell(left))
+        .child(cell(right.unwrap_or_else(col)))
+}
+
+fn transform_header(s: &ShellState, t: &tok::Theme) -> El {
+    row()
+        .key("bone-transform-header")
+        .w_full()
+        .gap(space::S1)
+        .center_y()
+        .child(
+            text("Transform")
+                .font(type_::SECTION)
+                .color(t.text_secondary),
+        )
+        .child(
+            chip(
+                t,
+                "bone-pos-scale-toggle",
+                format!(
+                    "Position Scale: {}",
+                    if s.show_bone_scale { "Shown" } else { "Hidden" }
+                ),
+                s.show_bone_scale,
+            )
+            .on_press(|st: &mut ShellState| {
+                st.show_bone_scale = !st.show_bone_scale;
+                st.bump_frame();
+            }),
+        )
+}
+
+fn transform_grid(s: &ShellState, asset: &AssetDocument, t: &tok::Theme) -> El {
+    let index = s.selected_bone;
+    let mut grid = col().key("bone-transform-grid").w_full().gap(3.0);
+    for (left_key, left_label, left_axis, right_key, right_label, right_axis) in [
+        ("bone_pos_x", "Pos X", 0usize, "bone_rot_x", "Rot X", 3usize),
+        ("bone_pos_y", "Pos Y", 1, "bone_rot_y", "Rot Y", 4),
+        ("bone_pos_z", "Pos Z", 2, "bone_rot_z", "Rot Z", 5),
+    ] {
+        grid = grid.child(bone_axis_pair(
+            bone_axis_row(s, t, asset, index, left_key, left_label, left_axis, false),
+            Some(bone_axis_row(
+                s,
+                t,
+                asset,
+                index,
+                right_key,
+                right_label,
+                right_axis,
+                false,
+            )),
+        ));
+    }
+    grid = grid.child(bone_axis_pair(
+        bone_axis_row(
+            s,
+            t,
+            asset,
+            index,
+            "bone_rot_scale_x",
+            "Rot Scale X",
+            3,
+            true,
+        ),
+        Some(bone_axis_row(
+            s,
+            t,
+            asset,
+            index,
+            "bone_rot_scale_y",
+            "Rot Scale Y",
+            4,
+            true,
+        )),
+    ));
+    if s.show_bone_scale {
+        grid = grid
+            .child(bone_axis_pair(
+                bone_axis_row(
+                    s,
+                    t,
+                    asset,
+                    index,
+                    "bone_rot_scale_z",
+                    "Rot Scale Z",
+                    5,
+                    true,
+                ),
+                Some(bone_axis_row(
+                    s,
+                    t,
+                    asset,
+                    index,
+                    "bone_pos_scale_x",
+                    "Pos Scale X",
+                    0,
+                    true,
+                )),
+            ))
+            .child(bone_axis_pair(
+                bone_axis_row(
+                    s,
+                    t,
+                    asset,
+                    index,
+                    "bone_pos_scale_y",
+                    "Pos Scale Y",
+                    1,
+                    true,
+                ),
+                Some(bone_axis_row(
+                    s,
+                    t,
+                    asset,
+                    index,
+                    "bone_pos_scale_z",
+                    "Pos Scale Z",
+                    2,
+                    true,
+                )),
+            ));
+    } else {
+        grid = grid.child(bone_axis_pair(
+            bone_axis_row(
+                s,
+                t,
+                asset,
+                index,
+                "bone_rot_scale_z",
+                "Rot Scale Z",
+                5,
+                true,
+            ),
+            None,
+        ));
+    }
+    grid
+}
+
 fn bones_panel(s: &ShellState, asset: &AssetDocument, t: &tok::Theme) -> El {
     if s.flow_mode {
         return bones_panel_flow(s, asset, t);
     }
-    let options: Vec<(String, String)> = asset
-        .editable
-        .bones
+    let bones = &asset.editable.bones;
+    let options: Vec<(String, String)> = bones
         .iter()
         .enumerate()
         .map(|(index, bone)| {
-            let parent = bone
-                .parent
-                .map(|p| format!(" parent {}", p.index()))
-                .unwrap_or_default();
-            (index.to_string(), format!("{index}: {}{parent}", bone.name))
+            (
+                index.to_string(),
+                format!(
+                    "{index}: {}  [parent: {}]",
+                    bone.name,
+                    bone_parent_label(bones, bone.parent)
+                ),
+            )
         })
         .collect();
-    let selected = asset.editable.bones.get(s.selected_bone);
+    let selected = bones.get(s.selected_bone);
     let value = selected
         .map(|bone| {
-            let parent = bone
-                .parent
-                .map(|p| format!(" parent {}", p.index()))
-                .unwrap_or_default();
-            format!("{}: {}{parent}", s.selected_bone, bone.name)
+            format!(
+                "{}: {}  [parent: {}]",
+                s.selected_bone,
+                bone.name,
+                bone_parent_label(bones, bone.parent)
+            )
         })
         .unwrap_or_else(|| "None".to_string());
     let bone_summary = selected
         .map(|bone| {
             format!(
-                "Bone {}: {} | Parent {:?} | Flags 0x{:X}",
+                "Bone {}: {} | Parent: {} | Flags 0x{:X} ({})",
                 s.selected_bone,
                 bone.name,
-                bone.parent.map(|p| p.index()),
-                bone.flags
+                bone_parent_label(bones, bone.parent),
+                bone.flags,
+                bone_flags_decoded(bone.flags)
             )
         })
         .unwrap_or_else(|| "No bone selected".to_string());
-    col()
+    let parent_options: Vec<(String, String)> =
+        std::iter::once(("-1".to_string(), "None (root)".to_string()))
+            .chain(
+                bones
+                    .iter()
+                    .enumerate()
+                    .map(|(index, bone)| (index.to_string(), format!("{} ({index})", bone.name))),
+            )
+            .collect();
+    let selected_parent = selected
+        .and_then(|bone| bone.parent)
+        .map(|parent| parent.index() + 1)
+        .unwrap_or(0)
+        .min(parent_options.len().saturating_sub(1));
+    let parent_value = selected
+        .map(|bone| bone_parent_label(bones, bone.parent))
+        .unwrap_or_else(|| "None (root)".to_string());
+    let mut panel = col()
         .key("bones-panel")
         .gap(2.0)
-        .child(select_control(
-            t,
-            "bone-select",
-            "Bone",
-            value,
-            SelectList {
-                options: &options,
-                selected: s.selected_bone.min(options.len().saturating_sub(1)),
-                open: s.open_select.as_deref() == Some("bone-select"),
-            },
-            |st, index| {
-                st.selected_bone = index;
-                st.status = format!("Selected bone {index}");
-            },
-        ))
+        .child(
+            columns()
+                .child(cell(select_control(
+                    t,
+                    "bone-select",
+                    "Bone",
+                    value,
+                    SelectList {
+                        options: &options,
+                        selected: s.selected_bone.min(options.len().saturating_sub(1)),
+                        open: s.open_select.as_deref() == Some("bone-select"),
+                    },
+                    |st, index| st.select_bone(index),
+                )))
+                .child(cell(select_control(
+                    t,
+                    "bone-parent-select",
+                    "Parent",
+                    parent_value,
+                    SelectList {
+                        options: &parent_options,
+                        selected: selected_parent,
+                        open: s.open_select.as_deref() == Some("bone-parent-select"),
+                    },
+                    |st, choice| {
+                        let parent = if choice == 0 { None } else { Some(choice - 1) };
+                        st.apply_bone_parent_choice(parent);
+                    },
+                ))),
+        )
         .child(
             columns()
                 .child(cell(compact_field_row(
@@ -1870,74 +2270,78 @@ fn bones_panel(s: &ShellState, asset: &AssetDocument, t: &tok::Theme) -> El {
                     "bone name",
                     t,
                 )))
-                .child(cell(compact_field_row(s, "bone_flags", "Flags", "0x0", t)))
-                .child(cell(compact_field_row(s, "bone_parent", "Parent", "-1", t))),
-        )
-        .child(summary(t, "bone-summary", bone_summary))
+                .child(cell(compact_field_row(s, "bone_flags", "Flags", "0x0", t))),
+        );
+    if selected.is_some() {
+        panel = panel
+            .child(transform_header(s, t))
+            .child(transform_grid(s, asset, t));
+    }
+    panel.child(summary(t, "bone-summary", bone_summary))
 }
 
 fn bones_panel_flow(s: &ShellState, asset: &AssetDocument, t: &tok::Theme) -> El {
-    let mut list = col().key("bone-list").gap(space::S1);
-    for (index, bone) in asset.editable.bones.iter().enumerate() {
+    let bones = &asset.editable.bones;
+    let mut list = row().key("bone-list").w_full().gap(space::S1).flex_wrap();
+    for (index, bone) in bones.iter().enumerate() {
         let selected = s.selected_bone == index;
-        let parent = bone
-            .parent
-            .map(|p| format!(" parent {}", p.index()))
-            .unwrap_or_default();
         list = list.child(
             chip(
                 t,
                 format!("bone-select-{index}"),
-                format!("{index}: {}{parent}", bone.name),
+                format!(
+                    "{index}: {}  [parent: {}]",
+                    bone.name,
+                    bone_parent_label(bones, bone.parent)
+                ),
                 selected,
             )
             .on_press(move |st: &mut ShellState| {
-                st.selected_bone = index;
-                st.status = format!("Selected bone {index}");
+                st.select_bone(index);
             }),
         );
     }
-    let selected = asset.editable.bones.get(s.selected_bone);
+    let selected = bones.get(s.selected_bone);
     let bone_summary = selected
         .map(|bone| {
             format!(
-                "Bone {}: {} | Parent {:?} | Flags 0x{:X}",
+                "Bone {}: {} | Parent: {} | Flags 0x{:X} ({})",
                 s.selected_bone,
                 bone.name,
-                bone.parent.map(|p| p.index()),
-                bone.flags
+                bone_parent_label(bones, bone.parent),
+                bone.flags,
+                bone_flags_decoded(bone.flags)
             )
         })
         .unwrap_or_else(|| "No bone selected".to_string());
-    col()
+    let mut panel = col()
         .key("bones-panel")
         .gap(space::S1)
-        .child(heading(t, "Bones"))
         .child(list)
-        .child(info_row(
-            t,
-            "Selected",
-            selected
-                .map(|b| b.name.clone())
-                .unwrap_or_else(|| "None".to_string()),
-        ))
-        .child(info_row(
-            t,
-            "Flags",
-            selected
-                .map(|b| format!("0x{:08X}", b.flags))
-                .unwrap_or_else(|| "-".to_string()),
-        ))
-        .child(field_row(s, "bone_name", "Bone name", "bone name", t))
-        .child(field_row(s, "bone_flags", "Bone flags", "0x0", t))
-        .child(field_row(
+        .child(
+            columns()
+                .child(cell(compact_field_row(
+                    s,
+                    "bone_name",
+                    "Name",
+                    "bone name",
+                    t,
+                )))
+                .child(cell(compact_field_row(s, "bone_flags", "Flags", "0x0", t))),
+        )
+        .child(compact_field_row(
             s,
             "bone_parent",
-            "Parent index (-1 none)",
+            "Parent (name or -1)",
             "-1",
             t,
-        ))
-        .child(summary(t, "bone-summary", bone_summary))
+        ));
+    if selected.is_some() {
+        panel = panel
+            .child(transform_header(s, t))
+            .child(transform_grid(s, asset, t));
+    }
+    panel.child(summary(t, "bone-summary", bone_summary))
 }
 
 fn bone_controllers_panel(s: &ShellState, asset: &AssetDocument, t: &tok::Theme) -> El {
@@ -1996,7 +2400,6 @@ fn bone_controllers_panel(s: &ShellState, asset: &AssetDocument, t: &tok::Theme)
             },
             |st, index| {
                 st.selected_controller = index;
-                st.status = format!("Selected controller {index}");
             },
         ))
         .child(
@@ -2076,7 +2479,6 @@ fn bone_controllers_panel_flow(s: &ShellState, asset: &AssetDocument, t: &tok::T
             )
             .on_press(move |st: &mut ShellState| {
                 st.selected_controller = index;
-                st.status = format!("Selected controller {index}");
             }),
         );
     }
@@ -2155,7 +2557,6 @@ fn pose_parameters_panel(s: &ShellState, asset: &AssetDocument, t: &tok::Theme) 
             },
             |st, index| {
                 st.selected_pose = index;
-                st.status = format!("Selected pose parameter {index}");
             },
         ))
         .child(compact_field_row(s, "pose_value", "Pose value", "0.5", t))
@@ -2178,7 +2579,6 @@ fn pose_parameters_panel_flow(s: &ShellState, asset: &AssetDocument, t: &tok::Th
             )
             .on_press(move |st: &mut ShellState| {
                 st.selected_pose = index;
-                st.status = format!("Selected pose parameter {index}");
             }),
         );
     }
@@ -2250,7 +2650,6 @@ fn attachments_panel(s: &ShellState, asset: &AssetDocument, t: &tok::Theme) -> E
             },
             |st, index| {
                 st.selected_attachment = index;
-                st.status = format!("Selected attachment {index}");
             },
         ))
         .child(
@@ -2294,7 +2693,6 @@ fn attachments_panel_flow(s: &ShellState, asset: &AssetDocument, t: &tok::Theme)
             )
             .on_press(move |st: &mut ShellState| {
                 st.selected_attachment = index;
-                st.status = format!("Selected attachment {index}");
             }),
         );
     }
@@ -2399,7 +2797,6 @@ fn hitboxes_panel(s: &ShellState, asset: &AssetDocument, t: &tok::Theme) -> El {
             },
             |st, index| {
                 st.selected_hitbox = index;
-                st.status = format!("Selected hitbox {index}");
             },
         ))
         .child(
@@ -2454,7 +2851,6 @@ fn hitboxes_panel_flow(s: &ShellState, asset: &AssetDocument, t: &tok::Theme) ->
             )
             .on_press(move |st: &mut ShellState| {
                 st.selected_hitbox = index;
-                st.status = format!("Selected hitbox {index}");
             }),
         );
     }
@@ -2601,7 +2997,6 @@ fn model_panel(s: &ShellState, asset: &AssetDocument, t: &tok::Theme) -> El {
                                 asset.entity.origin = hlam_render::glam::Vec3::ZERO;
                             }
                             st.bump_frame();
-                            st.status = "Model centered on world origin".to_string();
                         },
                     ),
                 )
@@ -2619,7 +3014,6 @@ fn model_panel(s: &ShellState, asset: &AssetDocument, t: &tok::Theme) -> El {
                                 asset.entity.origin.z = z;
                             }
                             st.bump_frame();
-                            st.status = "Model aligned on ground".to_string();
                         },
                     ),
                 ),
@@ -2775,7 +3169,6 @@ fn background_panel(s: &ShellState, asset: &AssetDocument, t: &tok::Theme) -> El
                                 !asset.scene.transparent_background;
                         }
                         st.bump_frame();
-                        st.status = "Toggled transparent background".to_string();
                     }),
                 ),
         )
@@ -2906,7 +3299,6 @@ fn file_browser_panel(s: &ShellState, t: &tok::Theme) -> El {
         list = list.child(
             chip(t, "fb-up", "..", false).on_press(move |st: &mut ShellState| {
                 st.file_browser_dir = parent.clone();
-                st.status = format!("File browser: {}", parent.display());
             }),
         );
     }
@@ -2916,7 +3308,6 @@ fn file_browser_panel(s: &ShellState, t: &tok::Theme) -> El {
         list = list.child(chip(t, key, format!("{name}/"), false).on_press(
             move |st: &mut ShellState| {
                 st.file_browser_dir = target.clone();
-                st.status = format!("File browser: {}", target.display());
             },
         ));
     }
@@ -2966,7 +3357,6 @@ fn file_browser_panel(s: &ShellState, t: &tok::Theme) -> El {
             )
             .on_press(move |st: &mut ShellState| {
                 st.file_browser_dir = path.clone();
-                st.status = format!("File browser: {}", path.display());
             }),
         );
     }
@@ -2990,7 +3380,6 @@ fn file_browser_panel(s: &ShellState, t: &tok::Theme) -> El {
         .child(
             chip(t, "fb-refresh", "Refresh", false).on_press(|st: &mut ShellState| {
                 st.bump_frame();
-                st.status = "File browser refreshed".to_string();
             }),
         )
         .child(roots)
@@ -3038,7 +3427,6 @@ fn messages_panel(s: &ShellState, t: &tok::Theme) -> El {
         .child(chip(t, "messages-clear", "Clear Messages", false).on_press(
             |st: &mut ShellState| {
                 st.app.clear_messages();
-                st.status = "Messages cleared".to_string();
             },
         ))
         .child(

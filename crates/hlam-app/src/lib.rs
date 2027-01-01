@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use glam::Vec3;
 use hlam_assets::{ModelCommand, UndoStack};
 use hlam_core::bones::MAXSTUDIOBONES;
-use hlam_core::editable::EditableStudioModel;
+use hlam_core::editable::{EditableStudioModel, StudioBone};
 use hlam_render::camera::StudioCamera;
 use hlam_render::scene::{RenderMode, SceneState};
 use serde::{Deserialize, Serialize};
@@ -255,6 +255,11 @@ impl Default for ColorSettings {
     }
 }
 
+/// Lowest playback speed multiplier accepted by the timeline speed control.
+pub const MIN_FRAME_RATE: f32 = 0.0;
+/// Highest playback speed multiplier accepted by the timeline speed control.
+pub const MAX_FRAME_RATE: f32 = 10.0;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct EntityState {
     pub sequence: i32,
@@ -321,6 +326,9 @@ pub struct AssetDocument {
     pub id: AssetId,
     pub path: PathBuf,
     pub editable: EditableStudioModel,
+    /// Bone values as stored in the file (updated on load, refresh and successful save), used by
+    /// the Bones panel's per-axis Reset buttons.
+    pub original_bones: Vec<StudioBone>,
     pub entity: EntityState,
     pub scene: SceneState,
     pub background: BackgroundState,
@@ -359,6 +367,50 @@ impl AssetDocument {
             .get(usize::try_from(self.entity.sequence).unwrap_or(usize::MAX))
             .map(|s| s.num_frames)
             .unwrap_or(0)
+    }
+
+    /// Frame span (last frame index) of the active sequence.
+    pub fn frame_span(&self) -> f32 {
+        (self.num_frames().max(1) - 1) as f32
+    }
+
+    /// Sets the playback speed multiplier, clamped to the timeline control range.
+    pub fn set_frame_rate(&mut self, rate: f32) {
+        self.entity.frame_rate = if rate.is_finite() {
+            rate.clamp(MIN_FRAME_RATE, MAX_FRAME_RATE)
+        } else {
+            1.0
+        };
+    }
+
+    /// Steps the paused animation by whole frames, pausing playback.
+    pub fn step_frame(&mut self, delta: i32) {
+        self.entity.play_sequence = false;
+        let Some(sequence) = self
+            .editable
+            .sequences
+            .get(usize::try_from(self.entity.sequence).unwrap_or(usize::MAX))
+        else {
+            self.entity.frame = 0.0;
+            return;
+        };
+        if sequence.num_frames <= 1 {
+            self.entity.frame = 0.0;
+            return;
+        }
+        let last = sequence.num_frames - 1;
+        let frame = self.entity.frame.clamp(0.0, last as f32);
+        let target = if delta < 0 {
+            frame.ceil() as i32 + delta
+        } else {
+            frame.floor() as i32 + delta
+        };
+        let next = if self.entity.looping {
+            target.rem_euclid(last + 1)
+        } else {
+            target.clamp(0, last)
+        };
+        self.entity.frame = next as f32;
     }
 
     /// Computes model-space bounds from the actual submodel vertices at the current pose.
@@ -572,6 +624,9 @@ impl AssetDocument {
             self.entity.frame -= (self.entity.frame / span).floor() * span;
         } else {
             self.entity.frame = (self.entity.frame + increment).min(span);
+            if self.entity.frame >= span && increment > 0.0 {
+                self.entity.play_sequence = false;
+            }
         }
         increment
     }
@@ -886,10 +941,12 @@ impl AppState {
         );
         let id = AssetId(self.next_id);
         self.next_id += 1;
+        let original_bones = editable.bones.clone();
         let mut doc = AssetDocument {
             id,
             path: path.clone(),
             editable,
+            original_bones,
             entity: EntityState::default(),
             scene: SceneState {
                 show_ground: false,
@@ -941,6 +998,48 @@ impl AppState {
         paths.into_iter().map(|p| self.open_file(p)).collect()
     }
 
+    /// Reloads an open asset from its file on disk, replacing the editable model, resetting the
+    /// undo history and clamping the playback state to the reloaded sequences. Keeps the tab,
+    /// camera, scene and display settings.
+    pub fn reload_asset(&mut self, id: AssetId) -> Result<(), AppError> {
+        let path = self
+            .asset(id)
+            .ok_or(AppError::UnknownAsset(id))?
+            .path
+            .clone();
+        if !path.is_file() {
+            return Err(AppError::NotFound(path));
+        }
+        let model = hlam_core::load_from_path(&path)
+            .map_err(|err| AppError::Load(format!("{}: {err}", path.display())))?;
+        let editable = hlam_core::convert_to_editable(&model)
+            .map_err(|err| AppError::Load(format!("{}: {err}", path.display())))?;
+        let asset = self.asset_mut(id).ok_or(AppError::UnknownAsset(id))?;
+        asset.editable = editable;
+        asset.original_bones = asset.editable.bones.clone();
+        asset.undo = UndoStack::new();
+        asset.modified = false;
+        asset.pose_skeleton = false;
+        if asset.editable.sequences.is_empty() {
+            asset.entity.sequence = -1;
+            asset.entity.frame = 0.0;
+        } else if asset.entity.sequence < 0
+            || asset.entity.sequence as usize >= asset.editable.sequences.len()
+        {
+            asset.entity.sequence = 0;
+            asset.entity.frame = 0.0;
+        } else {
+            let span = asset.frame_span();
+            asset.entity.frame = asset.entity.frame.clamp(0.0, span);
+        }
+        self.log(
+            LogLevel::Info,
+            format!("Reloaded asset \"{}\"", path.display()),
+        );
+        self.frame_key = self.frame_key.wrapping_add(1);
+        Ok(())
+    }
+
     pub fn set_active(&mut self, id: Option<AssetId>) {
         if id.is_some_and(|id| self.asset(id).is_none()) {
             return;
@@ -985,6 +1084,7 @@ impl AppState {
             .map_err(|err| AppError::Save(err.to_string()))?;
         if let Some(asset) = self.asset_mut(id) {
             asset.modified = false;
+            asset.original_bones = asset.editable.bones.clone();
         }
         self.log(
             LogLevel::Info,
@@ -1010,7 +1110,12 @@ impl AppState {
         if let Some(asset) = self.asset_mut(id) {
             asset.path = new_path.clone();
             asset.modified = false;
+            asset.original_bones = asset.editable.bones.clone();
         }
+        self.log(
+            LogLevel::Info,
+            format!("Saved asset \"{}\"", new_path.display()),
+        );
         self.settings.add_recent_file(&new_path);
         self.push_event(AppEvent::AssetSaved(id));
         Ok(())
@@ -1092,7 +1197,14 @@ impl AppState {
     /// High-level command dispatch used by UI menus and headless flows.
     pub fn toggle_play(&mut self) {
         if let Some(asset) = self.active_asset_mut() {
-            asset.entity.play_sequence = !asset.entity.play_sequence;
+            let playing = !asset.entity.play_sequence;
+            if playing && !asset.entity.looping {
+                let span = asset.frame_span();
+                if span > 0.0 && asset.entity.frame >= span {
+                    asset.entity.frame = 0.0;
+                }
+            }
+            asset.entity.play_sequence = playing;
         }
         self.frame_key = self.frame_key.wrapping_add(1);
     }
@@ -1303,6 +1415,123 @@ mod tests {
     }
 
     #[test]
+    fn steps_frames_clamps_speed_and_defaults_to_looping() {
+        let mut app = AppState::new();
+        let id = app.open_file(fixture("multi")).unwrap();
+        let asset = app.asset_mut(id).unwrap();
+        assert!(asset.entity.looping, "loop defaults to On");
+        asset.set_sequence(0);
+        let frames = asset.editable.sequences[0].num_frames;
+        assert!(frames >= 2, "fixture sequence needs multiple frames");
+        let last = (frames - 1) as f32;
+
+        asset.set_frame_rate(99.0);
+        assert_eq!(asset.entity.frame_rate, MAX_FRAME_RATE);
+        assert_eq!(MAX_FRAME_RATE, 10.0);
+        asset.set_frame_rate(f32::NAN);
+        assert_eq!(asset.entity.frame_rate, 1.0);
+        asset.set_frame_rate(-4.0);
+        assert_eq!(asset.entity.frame_rate, MIN_FRAME_RATE);
+        assert_eq!(MIN_FRAME_RATE, 0.0);
+        asset.set_frame_rate(0.0);
+        assert_eq!(asset.entity.frame_rate, 0.0);
+        asset.set_frame_rate(9.5);
+        assert_eq!(asset.entity.frame_rate, 9.5);
+        asset.set_frame_rate(2.5);
+        assert_eq!(asset.entity.frame_rate, 2.5);
+
+        asset.entity.looping = true;
+        asset.entity.frame = 0.0;
+        asset.entity.play_sequence = true;
+        asset.step_frame(1);
+        assert_eq!(asset.entity.frame, 1.0);
+        assert!(!asset.entity.play_sequence, "stepping pauses playback");
+        asset.step_frame(1);
+        assert_eq!(
+            asset.entity.frame,
+            2.0_f32 % (last + 1.0),
+            "looping wraps past the last frame"
+        );
+
+        // Skip-6 stepping works on a longer sequence and clamps/wraps without jumping to ends.
+        asset.editable.sequences[0].num_frames = 20;
+        let last = 19.0_f32;
+        asset.entity.looping = false;
+        asset.entity.frame = 10.0;
+        asset.step_frame(6);
+        assert_eq!(asset.entity.frame, 16.0);
+        assert!(!asset.entity.play_sequence);
+        asset.step_frame(-6);
+        assert_eq!(asset.entity.frame, 10.0);
+        asset.entity.frame = 16.0;
+        asset.step_frame(6);
+        assert_eq!(
+            asset.entity.frame, last,
+            "non-looping clamps at the last frame"
+        );
+        asset.step_frame(-40);
+        assert_eq!(asset.entity.frame, 0.0, "non-looping clamps at frame 0");
+        asset.entity.looping = true;
+        asset.entity.frame = 0.0;
+        asset.step_frame(-6);
+        assert_eq!(asset.entity.frame, 14.0, "looping wraps backwards");
+        asset.step_frame(6);
+        assert_eq!(asset.entity.frame, 0.0, "looping wraps forwards");
+
+        asset.entity.looping = false;
+        asset.entity.frame = (last - 0.5).max(0.0);
+        asset.entity.play_sequence = true;
+        asset.advance_frame(10.0);
+        assert_eq!(asset.entity.frame, last);
+        assert!(!asset.entity.play_sequence, "non-looping stops at the end");
+
+        app.toggle_play();
+        let asset = app.asset(id).unwrap();
+        assert!(asset.entity.play_sequence);
+        assert_eq!(asset.entity.frame, 0.0, "play restarts from the end");
+
+        let asset = app.asset_mut(id).unwrap();
+        asset.entity.looping = true;
+        asset.editable.sequences[0].flags &= !hlam_core::flags::STUDIO_LOOPING;
+        asset.set_sequence(0);
+        assert!(
+            asset.entity.looping,
+            "loop stays on by default and is independent from the sequence flag"
+        );
+    }
+
+    #[test]
+    fn reload_asset_rereads_disk_and_preserves_tab_state() {
+        let dir = std::env::temp_dir().join(format!("hlam-app-reload-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let copy = dir.join("basic.mdl");
+        std::fs::copy(fixture("basic"), &copy).unwrap();
+        let mut app = AppState::new();
+        let id = app.open_file(&copy).unwrap();
+        {
+            let asset = app.asset_mut(id).unwrap();
+            asset.editable.eye_position = Vec3::new(9.0, 8.0, 7.0);
+            asset.modified = true;
+            asset.entity.frame = 99.0;
+            asset.camera.fov = 42.0;
+        }
+        app.reload_asset(id).unwrap();
+        let asset = app.asset(id).unwrap();
+        assert_ne!(asset.editable.eye_position, Vec3::new(9.0, 8.0, 7.0));
+        assert!(!asset.modified);
+        assert_eq!(asset.undo.undo_depth(), 0);
+        assert!(asset.entity.frame <= asset.frame_span());
+        assert!((asset.camera.fov - 42.0).abs() < 1e-4);
+        assert_eq!(app.assets().len(), 1);
+
+        // A missing file leaves the open asset untouched.
+        std::fs::remove_file(&copy).unwrap();
+        assert!(matches!(app.reload_asset(id), Err(AppError::NotFound(_))));
+        assert!(app.asset(id).is_some());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn bodygroups_and_skins_and_title() {
         let mut app = AppState::new();
         let id = app.open_file(fixture("multi")).unwrap();
@@ -1356,6 +1585,7 @@ mod tests {
             id: AssetId(0),
             path: PathBuf::from("zero-bbox.mdl"),
             editable,
+            original_bones: Vec::new(),
             entity: EntityState::default(),
             scene: SceneState::default(),
             background: BackgroundState::default(),

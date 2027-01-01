@@ -1,11 +1,35 @@
-//! Timeline (T5.8 minimal + T6.9 full): play/pause, scrub, events, zoom, tick rate and the
+//! Timeline: transport controls, scrubbing, loop toggle, speed control, events and the
 //! pause-on-click preference.
 
 use hlam_app::{AssetDocument, AssetId};
-use rune::tok::Theme;
-use rune::{El, Phase, Tx, el, row, text};
+use rune::tok::{Theme, radius, type_};
+use rune::{El, Phase, Tx, el, row, text, text_input};
 
 use super::ShellState;
+
+/// Number of frames advanced by the skip-back / skip-forward buttons.
+const SKIP_FRAMES: i32 = 6;
+
+#[derive(Clone, Copy)]
+enum Transport {
+    SkipBack,
+    Prev,
+    Next,
+    SkipForward,
+}
+
+fn apply_transport(s: &mut ShellState, id: AssetId, action: Transport) {
+    s.app.set_active(Some(id));
+    if let Some(asset) = s.app.asset_mut(id) {
+        match action {
+            Transport::SkipBack => asset.step_frame(-SKIP_FRAMES),
+            Transport::Prev => asset.step_frame(-1),
+            Transport::Next => asset.step_frame(1),
+            Transport::SkipForward => asset.step_frame(SKIP_FRAMES),
+        }
+    }
+    s.bump_frame();
+}
 
 fn small_chip(t: &Theme, key: &'static str, label: impl Into<String>, checked: bool) -> El {
     let label = label.into();
@@ -28,6 +52,20 @@ fn small_chip(t: &Theme, key: &'static str, label: impl Into<String>, checked: b
         .child(text(label).color(if checked { accent } else { t.text }))
 }
 
+/// Monochrome text-glyph button (no emoji presentation): the glyph uses the theme text color.
+fn icon_button(t: &Theme, key: &'static str, glyph: &str, label: &str) -> El {
+    el().key(key)
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .size(26.0, 24.0)
+        .center()
+        .radius(6.0)
+        .fill(t.control_track)
+        .hover(t.hover)
+        .child(text(glyph.to_string()).color(t.text))
+}
+
 pub fn render_timeline(s: &ShellState, id: AssetId, asset: &AssetDocument, t: &Theme) -> El {
     let sequence = asset
         .editable
@@ -42,6 +80,7 @@ pub fn render_timeline(s: &ShellState, id: AssetId, asset: &AssetDocument, t: &T
         0.0
     };
     let playing = asset.entity.play_sequence;
+    let looping = asset.entity.looping;
     let seq_label = sequence
         .map(|seq| format!("{} ({})", seq.label, seq.num_frames))
         .unwrap_or_else(|| "No sequence".to_string());
@@ -56,6 +95,16 @@ pub fn render_timeline(s: &ShellState, id: AssetId, asset: &AssetDocument, t: &T
         })
         .unwrap_or_else(|| "Events: 0".to_string());
 
+    let skip_back = icon_button(t, "timeline-skip-back", "◀◀", "Skip back 6 frames").on_press(
+        move |s: &mut ShellState, _: &mut Tx| {
+            apply_transport(s, id, Transport::SkipBack);
+        },
+    );
+    let prev = icon_button(t, "timeline-prev", "◀", "Previous frame").on_press(
+        move |s: &mut ShellState, _: &mut Tx| {
+            apply_transport(s, id, Transport::Prev);
+        },
+    );
     let play = el()
         .key("timeline-play")
         .role("button")
@@ -76,18 +125,34 @@ pub fn render_timeline(s: &ShellState, id: AssetId, asset: &AssetDocument, t: &T
             s.app.set_active(Some(id));
             s.app.toggle_play();
             s.bump_frame();
-            let playing = s
-                .app
-                .asset(id)
-                .map(|a| a.entity.play_sequence)
-                .unwrap_or(false);
-            s.status = format!("Animation {}", if playing { "playing" } else { "paused" });
         })
         .child(
             text(if playing { "Pause" } else { "Play" })
                 .key("timeline-play-label")
                 .color(t.text),
         );
+    let next = icon_button(t, "timeline-next", "▶", "Next frame").on_press(
+        move |s: &mut ShellState, _: &mut Tx| {
+            apply_transport(s, id, Transport::Next);
+        },
+    );
+    let skip_forward = icon_button(t, "timeline-skip-forward", "▶▶", "Skip forward 6 frames")
+        .on_press(move |s: &mut ShellState, _: &mut Tx| {
+            apply_transport(s, id, Transport::SkipForward);
+        });
+    let loop_toggle = small_chip(
+        t,
+        "timeline-loop",
+        format!("Loop: {}", if looping { "On" } else { "Off" }),
+        looping,
+    )
+    .on_press(move |s: &mut ShellState, _: &mut Tx| {
+        s.app.set_active(Some(id));
+        if let Some(asset) = s.app.asset_mut(id) {
+            asset.entity.looping = !asset.entity.looping;
+        }
+        s.bump_frame();
+    });
 
     let track = el()
         .key("timeline-track")
@@ -120,8 +185,6 @@ pub fn render_timeline(s: &ShellState, id: AssetId, asset: &AssetDocument, t: &T
                 asset.entity.play_sequence = false;
             }
             asset.entity.frame = frac * span;
-            let shown = asset.entity.frame;
-            s.status = format!("Scrub frame {shown:.2}");
             s.app.frame_key = s.app.frame_key.wrapping_add(1);
         })
         .child(
@@ -132,17 +195,74 @@ pub fn render_timeline(s: &ShellState, id: AssetId, asset: &AssetDocument, t: &T
                 .fill(rune::tok::accent(0, false)),
         );
 
-    let end = el()
-        .key("timeline-end")
-        .size(12.0, 24.0)
-        .center()
-        .child(text("⏭").color(t.text_secondary));
+    let speed_min = hlam_app::MIN_FRAME_RATE;
+    let speed_max = hlam_app::MAX_FRAME_RATE;
+    let speed = asset.entity.frame_rate.clamp(speed_min, speed_max);
+    let speed_frac = ((speed - speed_min) / (speed_max - speed_min)).clamp(0.0, 1.0);
+    let accent = rune::tok::accent(0, false);
+    let speed_slider = el()
+        .key("timeline-speed")
+        .role("slider")
+        .label("Playback speed")
+        .w(96.0)
+        .min_w(60.0)
+        .h(18.0)
+        .radius(9.0)
+        .fill(t.control_track)
+        .hit()
+        .on_drag(move |s: &mut ShellState, d: &mut rune::Drag, _: &mut Tx| {
+            if d.w <= 0.0 {
+                return;
+            }
+            let frac = (d.x / d.w).clamp(0.0, 1.0);
+            s.app.set_active(Some(id));
+            s.set_frame_rate(speed_min + frac * (speed_max - speed_min));
+        })
+        .child(
+            el().key("timeline-speed-fill")
+                .h_full()
+                .w_frac(speed_frac)
+                .radius(9.0)
+                .fill(accent),
+        );
+    let speed_down = small_chip(t, "timeline-speed-down", "-", false).on_press(
+        move |s: &mut ShellState, _: &mut Tx| {
+            let current = s.app.asset(id).map(|a| a.entity.frame_rate).unwrap_or(1.0);
+            s.app.set_active(Some(id));
+            s.set_frame_rate(current - 0.05);
+        },
+    );
+    let speed_up = small_chip(t, "timeline-speed-up", "+", false).on_press(
+        move |s: &mut ShellState, _: &mut Tx| {
+            let current = s.app.asset(id).map(|a| a.entity.frame_rate).unwrap_or(1.0);
+            s.app.set_active(Some(id));
+            s.set_frame_rate(current + 0.05);
+        },
+    );
+    let speed_input = match s.fields.get("timeline_speed") {
+        Some(edit) => text_input(edit, type_::BODY)
+            .key("input-timeline_speed")
+            .label("Playback speed")
+            .placeholder("1.00", t.text_secondary)
+            .single_line()
+            .select_all_on_focus(true)
+            .align_y(rune::Align::Center)
+            .color(t.text)
+            .w(52.0)
+            .h(22.0)
+            .px(5.0)
+            .radius(radius::SM)
+            .fill(t.control_track)
+            .border(1.0, t.card_border)
+            .on_edit(|st: &mut ShellState| {
+                st.fields.entry("timeline_speed".to_string()).or_default()
+            })
+            .on_submit(|st: &mut ShellState, _: &mut Tx| st.apply_field("timeline_speed")),
+        None => text(format!("{speed:.2}")).color(t.text),
+    };
 
-    let zoom_label = format!("Zoom {:.1}x", s.timeline_zoom);
-    let tick_label = format!("{} Hz", s.app.settings.tick_rate);
     let pause_on_click = s.app.settings.pause_animations_on_timeline_click;
-
-    row()
+    let mut timeline = row()
         .key("timeline")
         .role("toolbar")
         .label("Timeline")
@@ -155,9 +275,13 @@ pub fn render_timeline(s: &ShellState, id: AssetId, asset: &AssetDocument, t: &T
         .flex_wrap()
         .fill(t.card)
         .border(1.0, t.card_border)
+        .child(skip_back)
+        .child(prev)
         .child(play)
+        .child(next)
+        .child(skip_forward)
+        .child(loop_toggle)
         .child(track)
-        .child(end)
         .child(
             text(format!("Frame {frame:.1} / {span:.0}"))
                 .key("timeline-frame")
@@ -172,24 +296,6 @@ pub fn render_timeline(s: &ShellState, id: AssetId, asset: &AssetDocument, t: &T
             text(if playing { "Playing" } else { "Paused" })
                 .key("timeline-state")
                 .color(t.text_secondary),
-        )
-        .child(
-            small_chip(t, "timeline-zoom-out", "−", false)
-                .on_press(|st: &mut ShellState| st.adjust_timeline_zoom(-0.5)),
-        )
-        .child(text(zoom_label).key("timeline-zoom").color(t.text))
-        .child(
-            small_chip(t, "timeline-zoom-in", "+", false)
-                .on_press(|st: &mut ShellState| st.adjust_timeline_zoom(0.5)),
-        )
-        .child(
-            small_chip(t, "timeline-tick-down", "Tick −", false)
-                .on_press(|st: &mut ShellState| st.adjust_tick_rate(-15)),
-        )
-        .child(text(tick_label).key("timeline-tickrate").color(t.text))
-        .child(
-            small_chip(t, "timeline-tick-up", "Tick +", false)
-                .on_press(|st: &mut ShellState| st.adjust_tick_rate(15)),
         )
         .child(
             small_chip(
@@ -208,4 +314,17 @@ pub fn render_timeline(s: &ShellState, id: AssetId, asset: &AssetDocument, t: &T
                 .key("timeline-events")
                 .color(t.text_secondary),
         )
+        .child(text("Speed").color(t.text_secondary))
+        .child(speed_slider)
+        .child(speed_down)
+        .child(speed_input)
+        .child(speed_up);
+    if let Some(error) = s.field_errors.get("timeline_speed") {
+        timeline = timeline.child(
+            text(error.clone())
+                .key("timeline-speed-error")
+                .color(rune::Color::srgb_u8(237, 92, 92)),
+        );
+    }
+    timeline
 }

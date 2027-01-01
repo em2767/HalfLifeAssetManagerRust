@@ -123,7 +123,6 @@ fn render_group(
             .hover(t.hover)
             .on_press(move |st: &mut ShellState| {
                 if st.dock.focus(panel) {
-                    st.status = format!("Focused panel {}", panel.name());
                     st.refresh_menus();
                 }
             })
@@ -190,10 +189,7 @@ fn render_group(
                 }
                 if moved {
                     st.dock.focus(panel);
-                    st.status = format!("Moved panel {} into {}", panel.name(), target.name());
                     st.refresh_menus();
-                } else {
-                    st.status = format!("Panel {} stays", panel.name());
                 }
             },
         )

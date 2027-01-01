@@ -664,7 +664,7 @@ pub fn tool_definitions(bridge: bool) -> Vec<Value> {
     if bridge {
         tools.push(tool(
             "ui_inspect",
-            "Inspect the live GUI window state (active asset, camera, selection, dock panels, status) when connected with --bridge.",
+            "Inspect the live GUI window state (active asset, camera, selection, dock panels, last message) when connected with --bridge.",
             object(prop(vec![]), &[]),
             true,
             false,

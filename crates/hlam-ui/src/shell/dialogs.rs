@@ -16,37 +16,33 @@ pub struct UvExportState {
 
 pub fn open_qc_dialog(s: &mut ShellState) {
     if s.app.active_asset().is_none() {
-        s.status = "No active asset for QC data".to_string();
+        s.notify_warning("No active asset for QC data");
         return;
     }
     s.dialog = Some(Dialog::QcData);
-    s.status = "QC Data dialog opened".to_string();
 }
 
 pub fn open_about_dialog(s: &mut ShellState) {
     s.dialog = Some(Dialog::About);
-    s.status = "About dialog opened".to_string();
 }
 
 pub fn open_uv_dialog(s: &mut ShellState) {
     let Some(asset) = s.app.active_asset() else {
-        s.status = "No active asset for UV export".to_string();
+        s.notify_warning("No active asset for UV export");
         return;
     };
     if asset.editable.textures.get(s.selected_texture).is_none() {
-        s.status = "No texture selected for UV export".to_string();
+        s.notify_warning("No texture selected for UV export");
         return;
     }
     s.export_uv = Some(UvExportState {
         image_scale: 1.0,
         line_width: 1.0,
     });
-    s.status = "Export UV Mesh dialog opened".to_string();
 }
 
 pub fn close_uv_dialog(s: &mut ShellState) {
     s.export_uv = None;
-    s.status = "Export UV Mesh dialog closed".to_string();
 }
 
 pub fn apply_uv_field(s: &mut ShellState, key: &str, text: &str) -> Option<Result<String, String>> {
@@ -87,11 +83,11 @@ pub fn apply_uv_field(s: &mut ShellState, key: &str, text: &str) -> Option<Resul
 
 pub fn export_uv_dialog(s: &mut ShellState, tx: &mut Tx) {
     let Some(id) = s.app.active_id() else {
-        s.status = "No active asset to export".to_string();
+        s.notify_warning("No active asset to export");
         return;
     };
     let Some(state) = s.export_uv.as_ref() else {
-        s.status = "Export UV Mesh dialog is not open".to_string();
+        s.notify_warning("Export UV Mesh dialog is not open");
         return;
     };
     let scale = state.image_scale;
@@ -111,24 +107,22 @@ pub fn export_uv_dialog(s: &mut ShellState, tx: &mut Tx) {
             Ok(Some(choice)) => {
                 let path = super::editing::image_save_path(choice.path, choice.filter_index);
                 let Some(asset) = s.app.asset(id) else {
-                    s.status = "No active asset to export".to_string();
+                    s.notify_warning("No active asset to export");
                     return;
                 };
                 let Some(image) = build_uv_map_image(asset, texture_index, scale, width) else {
-                    s.status = "No texture selected".to_string();
+                    s.notify_warning("No texture selected");
                     return;
                 };
                 match image.save_image(&path) {
                     Ok(()) => {
-                        s.status = format!("Exported UV image to {}", path.display());
-                        s.app
-                            .log_message(hlam_app::LogLevel::Info, s.status.clone());
+                        s.notify(format!("Exported UV image to {}", path.display()));
                     }
-                    Err(err) => s.status = format!("UV export failed: {err}"),
+                    Err(err) => s.notify_error(format!("UV export failed: {err}")),
                 }
             }
-            Ok(None) => s.status = "UV export cancelled".to_string(),
-            Err(err) => s.status = format!("UV export dialog error: {err}"),
+            Ok(None) => {}
+            Err(err) => s.notify_error(format!("UV export dialog error: {err}")),
         },
     );
 }
@@ -156,20 +150,15 @@ pub fn detect_forwarding_program(path: &std::path::Path) -> Option<&'static str>
 
 pub fn request_external_program(s: &mut ShellState, key: &str) {
     let Some(program) = s.app.settings.external_program(key) else {
-        s.status = format!("External program {key} is not configured");
+        s.notify_warning(format!("External program {key} is not configured"));
         return;
     };
     if program.executable_path.trim().is_empty() {
-        s.status = format!("{} is not configured", program.name);
-        s.app.log_message(
-            hlam_app::LogLevel::Warning,
-            format!("{} is not configured", program.name),
-        );
+        s.notify_warning(format!("{} is not configured", program.name));
         return;
     }
     if s.app.settings.prompt_external_program_launch {
         s.dialog = Some(Dialog::ExternalPrompt(key.to_string(), None));
-        s.status = format!("Confirm launch of {}", program.name);
     } else {
         launch_external_now(s, key, None);
     }
@@ -177,7 +166,7 @@ pub fn request_external_program(s: &mut ShellState, key: &str) {
 
 pub fn launch_external_now(s: &mut ShellState, key: &str, file: Option<&std::path::Path>) {
     let Some(program) = s.app.settings.external_program(key).cloned() else {
-        s.status = format!("External program {key} is not configured");
+        s.notify_warning(format!("External program {key} is not configured"));
         return;
     };
     match hlam_app::runtime::launch_external_program(&program, file) {
@@ -186,12 +175,10 @@ pub fn launch_external_now(s: &mut ShellState, key: &str, file: Option<&std::pat
                 Some(path) => format!("Forwarded {} to {}", path.display(), program.name),
                 None => format!("Launched {}", program.name),
             };
-            s.status = message.clone();
-            s.app.log_message(hlam_app::LogLevel::Info, message);
+            s.notify(message);
         }
         Err(err) => {
-            s.status = format!("External program error: {err}");
-            s.app.log_message(hlam_app::LogLevel::Warning, err);
+            s.notify_warning(format!("External program error: {err}"));
         }
     }
 }
@@ -205,16 +192,16 @@ pub fn edit_qc_dialog(_s: &mut ShellState, tx: &mut Tx) {
     tx.open_file(options, |s: &mut ShellState, result, _tx| match result {
         Ok(Some(path)) => {
             if rune::is_headless() {
-                s.status = format!("Selected QC file {}", path.display());
+                s.notify(format!("Selected QC file {}", path.display()));
             } else {
                 match hlam_app::runtime::open_with_default_program(&path) {
-                    Ok(()) => s.status = format!("Opened QC file {}", path.display()),
-                    Err(err) => s.status = format!("Failed to open QC file: {err}"),
+                    Ok(()) => s.notify(format!("Opened QC file {}", path.display())),
+                    Err(err) => s.notify_error(format!("Failed to open QC file: {err}")),
                 }
             }
         }
-        Ok(None) => s.status = "QC file selection cancelled".to_string(),
-        Err(err) => s.status = format!("QC file dialog error: {err}"),
+        Ok(None) => {}
+        Err(err) => s.notify_error(format!("QC file dialog error: {err}")),
     });
 }
 
@@ -272,6 +259,32 @@ pub fn render_dialog(s: &ShellState, t: &tok::Theme) -> Option<El> {
                         .on_press(|st: &mut ShellState| st.confirm_close_discard()),
                 ),
         ),
+        Dialog::RefreshUnsaved(id) => {
+            let path = s
+                .app
+                .asset(id)
+                .map(|asset| asset.path.display().to_string())
+                .unwrap_or_else(|| "asset".to_string());
+            (
+                "Refresh model?".to_string(),
+                format!("Save changes made to \"{path}\"?"),
+                row()
+                    .key("dialog-actions")
+                    .gap(space::S2)
+                    .child(
+                        dialog_button(t, "dialog-save", "Save", true)
+                            .on_press(move |st: &mut ShellState| st.confirm_refresh_save(id)),
+                    )
+                    .child(
+                        dialog_button(t, "dialog-discard", "Discard", false)
+                            .on_press(move |st: &mut ShellState| st.confirm_refresh_discard(id)),
+                    )
+                    .child(
+                        dialog_button(t, "dialog-cancel", "Cancel", false)
+                            .on_press(super::cancel_dialog),
+                    ),
+            )
+        }
         Dialog::QcData => {
             let text_data = s
                 .app
@@ -285,7 +298,6 @@ pub fn render_dialog(s: &ShellState, t: &tok::Theme) -> Option<El> {
                     dialog_button(t, "dialog-close", "Close", true).on_press(
                         |st: &mut ShellState| {
                             st.dialog = None;
-                            st.status = "QC Data dialog closed".to_string();
                         },
                     ),
                 ),
@@ -300,7 +312,6 @@ pub fn render_dialog(s: &ShellState, t: &tok::Theme) -> Option<El> {
             row().key("dialog-actions").gap(space::S2).child(
                 dialog_button(t, "dialog-close", "Close", true).on_press(|st: &mut ShellState| {
                     st.dialog = None;
-                    st.status = "About dialog closed".to_string();
                 }),
             ),
         ),
@@ -322,7 +333,6 @@ pub fn render_dialog(s: &ShellState, t: &tok::Theme) -> Option<El> {
                         dialog_button(t, "external-cancel", "Cancel", false).on_press(
                             |st: &mut ShellState| {
                                 st.dialog = None;
-                                st.status = "External program launch cancelled".to_string();
                             },
                         ),
                     )
@@ -341,6 +351,7 @@ pub fn render_dialog(s: &ShellState, t: &tok::Theme) -> Option<El> {
     };
     let dialog_key = match dialog {
         Dialog::CloseUnsaved(_) | Dialog::CloseAllUnsaved => "dialog",
+        Dialog::RefreshUnsaved(_) => "refresh-dialog",
         Dialog::QcData => "qc-dialog",
         Dialog::About => "about-dialog",
         Dialog::ExternalPrompt(_, _) => "external-dialog",

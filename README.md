@@ -17,8 +17,9 @@ with the same focus on faithful format handling, live model editing and a full d
 - **Real-time viewport** - Hardware-accelerated rendering through Rune's GPU layer (Direct3D 12
   on Windows, Vulkan on Linux) with textured, flat, smooth and wireframe display modes.
   Arc Ball, Free Look (with WASD flight) and First Person cameras, smooth eased motion, sequence
-  playback with a timeline and tick-rate control, and optional ground, axes, bones, hitboxes,
-  attachments, bounding boxes, clipping boxes, normals, crosshair and shadow overlays.
+  playback with a timeline (transport controls, loop toggle and speed control) and a configurable
+  tick rate in Options, plus optional ground, axes, bones, hitboxes, attachments, bounding boxes,
+  clipping boxes, normals, crosshair and shadow overlays.
 - **Complete editor** - Dockable panels for Scene, Model Display, Lighting, Sequences, Body Parts,
   Textures, Model Data, Bones, Bone Controllers, Pose Parameters, Attachments, Hitboxes,
   Transformation, Ground, Background, Cameras and Model. Validated fields, byte-exact undo/redo,

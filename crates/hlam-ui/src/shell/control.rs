@@ -171,10 +171,16 @@ fn ui_inspect(
         .iter()
         .map(|panel| panel.name())
         .collect();
+    let last_message = s
+        .app
+        .messages()
+        .last()
+        .map(|message| message.text.clone())
+        .unwrap_or_default();
     Ok(json_done(json!({
         "mode": "bridge",
         "window_title": s.app.window_title(),
-        "status": s.status,
+        "status": last_message,
         "active_asset_id": s.app.active_id().map(|id| id.0),
         "assets": assets,
         "active": active,

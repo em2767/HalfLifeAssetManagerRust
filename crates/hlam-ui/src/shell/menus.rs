@@ -24,9 +24,8 @@ pub fn build_menus(
 
     // File
     items.push(accel(
-        MenuItem::new("Open...", |s: &mut ShellState, tx: &mut Tx| {
+        MenuItem::new("Open...", |_s: &mut ShellState, tx: &mut Tx| {
             super::open_file_dialog(tx);
-            s.status = "Open dialog requested".to_string();
         })
         .id("file-open")
         .menu("File"),
@@ -58,7 +57,6 @@ pub fn build_menus(
         recent_items.push(
             MenuItem::new("Clear Recent Files", |s: &mut ShellState, _: &mut Tx| {
                 s.app.settings.recent_files.clear();
-                s.status = "Cleared recent files".to_string();
                 s.refresh_menus();
             })
             .id("file-recent-clear"),
@@ -239,14 +237,6 @@ pub fn build_menus(
             |s: &mut ShellState, _: &mut Tx| {
                 s.app.settings.transparent_screenshots = !s.app.settings.transparent_screenshots;
                 let _ = s.app.save_settings();
-                s.status = format!(
-                    "Transparent screenshots {}",
-                    if s.app.settings.transparent_screenshots {
-                        "On"
-                    } else {
-                        "Off"
-                    }
-                );
                 s.refresh_menus();
             },
         )
@@ -317,22 +307,16 @@ pub fn build_menus(
     }
 
     // Tools
-    items.push(
-        MenuItem::new("Options...", |s: &mut ShellState, _: &mut Tx| {
-            super::options::open_options(s);
-        })
-        .id("tools-options")
-        .menu("Tools"),
-    );
-    items.push(MenuItem::separator().menu("Tools"));
-    items.push(
+    items.push(accel(
         MenuItem::new("Refresh", |s: &mut ShellState, _: &mut Tx| {
             s.refresh_active();
         })
         .id("tools-refresh")
         .menu("Tools")
         .enabled(has_asset),
-    );
+        "f5",
+    ));
+    items.push(MenuItem::separator().menu("Tools"));
     items.push(
         MenuItem::new("Launch Crowbar", |s: &mut ShellState, _: &mut Tx| {
             super::dialogs::request_external_program(s, hlam_app::config::CROWBAR_KEY);
@@ -347,11 +331,19 @@ pub fn build_menus(
         .id("tools-edit-qc")
         .menu("Tools"),
     );
+    items.push(MenuItem::separator().menu("Tools"));
+    items.push(
+        MenuItem::new("Options...", |s: &mut ShellState, _: &mut Tx| {
+            super::options::open_options(s);
+        })
+        .id("tools-options")
+        .menu("Tools"),
+    );
 
     // Help
     items.push(
         MenuItem::new("Open Manual...", |s: &mut ShellState, _: &mut Tx| {
-            s.status = "Manual: docs/manual/HalfLifeAssetManagerManual.md".to_string();
+            s.notify("Manual: docs/manual/HalfLifeAssetManagerManual.md");
         })
         .id("help-manual")
         .menu("Help"),
