@@ -3,7 +3,7 @@
 **A native viewer and editor for Half-Life 1 StudioModel assets, rebuilt in Rust with a Rune UI.**
 
 Half-Life Asset Manager (HLAM) loads, inspects, renders and edits Half-Life StudioModel (`.mdl`)
-files. This 1.0.2 release is a complete Rust + Rune rewrite of the original C++/Qt application,
+files. This 1.0.3 release is a complete Rust + Rune rewrite of the original C++/Qt application,
 with the same focus on faithful format handling, live model editing and a full desktop workflow.
 
 ![Half-Life Asset Manager main window](docs/screenshots/main-window.png)
@@ -63,7 +63,7 @@ Prebuilt packages are attached to [GitHub Releases](../../releases):
     `half-life-asset-manager` URL scheme).
   - `hlam-windows-x86_64.zip` - portable archive; extract and run `hlam.exe`.
 - **Linux x86_64**
-  - `hlam_1.0.2_amd64.deb` - Debian package with desktop entry and icon.
+  - `hlam_1.0.3_amd64.deb` - Debian package with desktop entry and icon.
   - `hlam-linux-x86_64.tar.gz` - portable archive.
   - `hlam-linux-x86_64.AppImage` - single-file bundle.
 
@@ -73,7 +73,7 @@ Checksums and bundle receipts (`SHA256SUMS.txt`, `hlam.bundle.json`) are publish
 release.
 
 See the [User Guide](docs/USER_GUIDE.md) for installation details, configuration paths and known
-limitations, and [Release Notes](docs/RELEASE_NOTES.md) for the 1.0.2 summary.
+limitations, and [Release Notes](docs/RELEASE_NOTES.md) for the 1.0.3 summary.
 
 ## Quick start
 
@@ -180,7 +180,7 @@ zip, Linux `.deb`, tar.gz and optional AppImage. See
 - [User Guide](docs/USER_GUIDE.md) - installation, interface, editing, configuration and limits.
 - [MCP and CLI Reference](docs/MCP.md) - direct commands, MCP setup, tools, resources and
   security model.
-- [Release Notes](docs/RELEASE_NOTES.md) - what is included in version 1.0.2.
+- [Release Notes](docs/RELEASE_NOTES.md) - what is included in version 1.0.3.
 - [Distribution Guide](distribution/README.md) - packaging scripts and artifacts.
 
 ## License and credits

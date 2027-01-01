@@ -1,8 +1,8 @@
-# Half-Life Asset Manager 1.0.2 (Rust + Rune rewrite) - Release Notes
+# Half-Life Asset Manager 1.0.3 (Rust + Rune rewrite) - Release Notes
 
 Half-Life Asset Manager (HLAM) is a viewer and editor for Half-Life 1 StudioModel (`.mdl`)
-files. This 1.0.2 release builds on the 1.0.1 patch release and adds timeline transport and
-speed controls, in-place refresh, and a full Bones transform editor.
+files. This 1.0.3 patch release builds on 1.0.2 and fixes an audio backend initialization
+crash when playing sequence events without a resolvable sound file.
 
 ## Downloads
 
@@ -10,7 +10,7 @@ speed controls, in-place refresh, and a full Bones transform editor.
   - `hlam-windows-x86_64-setup.exe` - per-user self-extracting installer
   - `hlam-windows-x86_64.zip` - portable archive
 - **Linux x86_64**
-  - `hlam_1.0.2_amd64.deb` - Debian package with desktop entry and icon
+  - `hlam_1.0.3_amd64.deb` - Debian package with desktop entry and icon
   - `hlam-linux-x86_64.tar.gz` - portable archive
   - `hlam-linux-x86_64.AppImage` - single-file bundle
 
@@ -20,6 +20,11 @@ side by side. Verify downloads against the combined `SHA256SUMS.txt` and the pla
 
 ## Highlights
 
+- **Audio backend fix**: the audio output device is now opened lazily only when a triggered
+  sequence event actually resolves to a configured sound file. Models whose events have no
+  sound (common in headless/CI sessions and on machines without an audio endpoint) no longer
+  initialize WASAPI/cpal and no longer risk an access violation. Injected/custom audio engines
+  still receive every triggered event.
 - **Timeline playback controls**:
   - Play/pause and single-frame previous/next buttons.
   - Skip-back/skip-forward buttons that move 6 frames at a time instead of jumping to the

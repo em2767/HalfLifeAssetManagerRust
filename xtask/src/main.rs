@@ -797,7 +797,7 @@ fn flow_cases(root: &Path, scratch: &Path, flow: &str) -> Result<Vec<FlowCase>, 
                     .has("Texture: multi_a.bmp | Image scale: 200% | Line width: 2.0"),
                 FlowCase::new("about", about_script, about_at)
                     .has("\"key\": \"about-dialog\"")
-                    .has("Half-Life Asset Manager 1.0.2 (Rust + Rune rewrite)"),
+                    .has("Half-Life Asset Manager 1.0.3 (Rust + Rune rewrite)"),
             ])
         }
         "options" => {
