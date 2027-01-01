@@ -2138,6 +2138,7 @@ mod tests {
         let start = rt.state.app.active_asset().unwrap().camera.origin;
         let w = key_event("w");
         rt.key(w.clone());
+        eprintln!("DBG free_look: key w ok");
         rt.frame(0.1);
         eprintln!("DBG free_look: frame 0.1a ok");
         assert!(rt.state.move_keys.forward, "W press should be captured");
