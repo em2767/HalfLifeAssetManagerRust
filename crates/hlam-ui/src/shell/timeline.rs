@@ -2,8 +2,8 @@
 //! pause-on-click preference.
 
 use hlam_app::{AssetDocument, AssetId};
-use rune::tok::Theme;
-use rune::{El, Phase, Tx, el, row, text};
+use rune::tok::{Theme, radius, type_};
+use rune::{El, Phase, Tx, el, row, text, text_input};
 
 use super::ShellState;
 
@@ -239,10 +239,27 @@ pub fn render_timeline(s: &ShellState, id: AssetId, asset: &AssetDocument, t: &T
             s.set_frame_rate(current + 0.05);
         },
     );
-    let speed_input = text(format!("{speed:.2}"))
-        .key("timeline-speed-value")
-        .w(52.0)
-        .color(t.text);
+    let speed_input = match s.fields.get("timeline_speed") {
+        Some(edit) => text_input(edit, type_::BODY)
+            .key("input-timeline_speed")
+            .label("Playback speed")
+            .placeholder("1.00", t.text_secondary)
+            .single_line()
+            .select_all_on_focus(true)
+            .align_y(rune::Align::Center)
+            .color(t.text)
+            .w(52.0)
+            .h(22.0)
+            .px(5.0)
+            .radius(radius::SM)
+            .fill(t.control_track)
+            .border(1.0, t.card_border)
+            .on_edit(|st: &mut ShellState| {
+                st.fields.entry("timeline_speed".to_string()).or_default()
+            })
+            .on_submit(|st: &mut ShellState, _: &mut Tx| st.apply_field("timeline_speed")),
+        None => text(format!("{speed:.2}")).color(t.text),
+    };
 
     let pause_on_click = s.app.settings.pause_animations_on_timeline_click;
     let mut timeline = row()

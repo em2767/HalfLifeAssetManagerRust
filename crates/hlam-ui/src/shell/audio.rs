@@ -233,6 +233,23 @@ impl ShellAudio {
         if triggers.is_empty() || !self.engine.audible() {
             return;
         }
+        // Opening an audio device must only happen when a triggered event can actually play a
+        // configured sound: initializing WASAPI for models whose events have no sound file can
+        // crash in headless/CI sessions and is pointless in the UI as well.
+        let sound_ids = &app.settings.sound_event_ids;
+        let has_playable_sound = triggers.iter().any(|trigger| {
+            sound_ids.contains(&trigger.event.event_id)
+                && !trigger.event.options.trim().is_empty()
+                && resolve_event_sound_path(
+                    &app.game_configurations,
+                    &asset.path,
+                    &trigger.event.options,
+                )
+                .is_some()
+        });
+        if !has_playable_sound {
+            return;
+        }
         self.ensure_backend(&settings);
         self.sync_bank(app, asset);
         let rate = sequence.fps * asset.entity.frame_rate;
@@ -358,5 +375,23 @@ mod tests {
         // No sound event ids means no sounds loaded.
         assert!(load_event_sounds(&configs, &asset_path, events.iter(), &[]).is_empty());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn drive_without_playable_sound_keeps_dummy_backend() {
+        let mut app = AppState::new();
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/models/basic/basic.mdl");
+        let id = app.open_file(&path).unwrap();
+        app.set_active(Some(id));
+        let mut audio = ShellAudio::new();
+        for _ in 0..20 {
+            audio.drive(&app);
+            app.tick(1.0 / 30.0);
+        }
+        assert!(
+            !audio.backend_initialized,
+            "events without a resolvable sound file must not open the audio device"
+        );
     }
 }

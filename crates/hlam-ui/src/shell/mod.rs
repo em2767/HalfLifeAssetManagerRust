@@ -476,9 +476,7 @@ fn poll(s: &mut ShellState, t: f64, tx: &mut Tx) -> bool {
         .app
         .active_asset()
         .is_some_and(|asset| asset.entity.play_sequence);
-    eprintln!("DBG poll: before audio dt={dt}");
     s.audio.drive(&s.app);
-    eprintln!("DBG poll: after audio");
     if dt > 0.0 {
         let before = s.app.frame_key;
         let animating = s
@@ -497,12 +495,10 @@ fn poll(s: &mut ShellState, t: f64, tx: &mut Tx) -> bool {
             s.tick_accumulator = 0.0;
         }
         changed |= s.app.frame_key != before;
-        eprintln!("DBG poll: after ticks");
         if apply_camera_movement(s, dt as f32) {
             s.bump_frame();
             changed = true;
         }
-        eprintln!("DBG poll: after camera");
     }
     let moving = camera_movement_active(s);
     if playing || moving {
@@ -1605,7 +1601,6 @@ fn dock_pane(s: &ShellState, t: &tok::Theme, dark: bool) -> El {
 }
 
 fn view(s: &ShellState, cx: &mut Cx<ShellState>) -> El {
-    eprintln!("DBG view: start");
     // The legacy Qt application follows its light Fusion palette; keep the shell on the light
     // Rune tokens so panels and tabs match the original layout's contrast.
     let dark = false;
@@ -2133,29 +2128,23 @@ mod tests {
         assert!(state.open_path(fixture("basic")));
         state.set_camera_kind(CameraKind::FreeLook);
         let env = rune::Env::new(true, 1.0);
-        eprintln!("DBG free_look: created runtime");
         let mut rt = Runtime::new(state, view, (1280.0, 800.0), env);
         rt.poll = Some(poll);
         rt.on_key = Some(on_key);
         rt.frame(0.0);
-        eprintln!("DBG free_look: frame 0 ok");
 
         let start = rt.state.app.active_asset().unwrap().camera.origin;
         let w = key_event("w");
         rt.key(w.clone());
-        eprintln!("DBG free_look: key w ok");
         rt.frame(0.1);
-        eprintln!("DBG free_look: frame 0.1a ok");
         assert!(rt.state.move_keys.forward, "W press should be captured");
         rt.frame(0.1);
-        eprintln!("DBG free_look: frame 0.1b ok");
         let after_press = rt.state.app.active_asset().unwrap().camera.origin;
         assert!(
             after_press.distance(start) > 0.5,
             "W should move the Free Look camera: {start:?} -> {after_press:?}"
         );
         rt.frame(0.1);
-        eprintln!("DBG free_look: frame 0.1c ok");
         let after_hold = rt.state.app.active_asset().unwrap().camera.origin;
         assert!(
             after_hold.distance(after_press) > 0.5,
@@ -2164,11 +2153,9 @@ mod tests {
 
         rt.key_up(w.clone());
         rt.frame(0.05);
-        eprintln!("DBG free_look: frame 0.05 ok");
         let after_release = rt.state.app.active_asset().unwrap().camera.origin;
         assert!(!rt.state.move_keys.forward);
         rt.frame(0.1);
-        eprintln!("DBG free_look: frame 0.1d ok");
         assert_eq!(
             rt.state.app.active_asset().unwrap().camera.origin,
             after_release
@@ -2177,31 +2164,25 @@ mod tests {
         // Other camera modes ignore WASD.
         rt.update(|s, _| s.set_camera_kind(CameraKind::ArcBall));
         rt.frame(0.01);
-        eprintln!("DBG free_look: arcball frame ok");
         rt.key(w.clone());
         rt.frame(0.05);
-        eprintln!("DBG free_look: arcball frame 2 ok");
         assert!(!rt.state.move_keys.any_movement());
         rt.key_up(w);
 
         // Modals (color picker) block camera movement.
         rt.update(|s, _| s.set_camera_kind(CameraKind::FreeLook));
         rt.frame(0.01);
-        eprintln!("DBG free_look: freelook frame ok");
         rt.update(|s, _| super::color_picker::open_ground_color_picker(s));
         rt.frame(0.01);
-        eprintln!("DBG free_look: picker open frame ok");
         let before = rt.state.app.active_asset().unwrap().camera.origin;
         let w_modal = key_event("w");
         rt.key(w_modal.clone());
         rt.frame(0.1);
-        eprintln!("DBG free_look: picker frame 0.1 ok");
         assert_eq!(rt.state.app.active_asset().unwrap().camera.origin, before);
         assert!(!rt.state.move_keys.any_movement());
         rt.key_up(w_modal);
         rt.update(|s, _| super::color_picker::cancel_color_picker(s));
         rt.frame(0.01);
-        eprintln!("DBG free_look: done");
     }
 
     #[test]
