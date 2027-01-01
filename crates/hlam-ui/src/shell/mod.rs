@@ -476,7 +476,9 @@ fn poll(s: &mut ShellState, t: f64, tx: &mut Tx) -> bool {
         .app
         .active_asset()
         .is_some_and(|asset| asset.entity.play_sequence);
+    eprintln!("DBG poll: before audio dt={dt}");
     s.audio.drive(&s.app);
+    eprintln!("DBG poll: after audio");
     if dt > 0.0 {
         let before = s.app.frame_key;
         let animating = s
@@ -495,10 +497,12 @@ fn poll(s: &mut ShellState, t: f64, tx: &mut Tx) -> bool {
             s.tick_accumulator = 0.0;
         }
         changed |= s.app.frame_key != before;
+        eprintln!("DBG poll: after ticks");
         if apply_camera_movement(s, dt as f32) {
             s.bump_frame();
             changed = true;
         }
+        eprintln!("DBG poll: after camera");
     }
     let moving = camera_movement_active(s);
     if playing || moving {
@@ -1601,6 +1605,7 @@ fn dock_pane(s: &ShellState, t: &tok::Theme, dark: bool) -> El {
 }
 
 fn view(s: &ShellState, cx: &mut Cx<ShellState>) -> El {
+    eprintln!("DBG view: start");
     // The legacy Qt application follows its light Fusion palette; keep the shell on the light
     // Rune tokens so panels and tabs match the original layout's contrast.
     let dark = false;
