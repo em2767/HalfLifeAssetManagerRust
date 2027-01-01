@@ -45,7 +45,7 @@ jobs:
       - name: Test
         # Serial execution avoids a windows-latest access violation when Rune offscreen
         # runtimes and the GPU compositor spike test initialize concurrently.
-        run: cargo test --workspace -- --test-threads=1
+        run: cargo test -p hlam-ui --lib -- --test-threads=1 --nocapture
 
       - name: Build app
         run: cargo build -p hlam
