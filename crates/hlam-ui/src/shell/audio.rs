@@ -236,19 +236,21 @@ impl ShellAudio {
         // Opening an audio device must only happen when a triggered event can actually play a
         // configured sound: initializing WASAPI for models whose events have no sound file can
         // crash in headless/CI sessions and is pointless in the UI as well.
-        let sound_ids = &app.settings.sound_event_ids;
-        let has_playable_sound = triggers.iter().any(|trigger| {
-            sound_ids.contains(&trigger.event.event_id)
-                && !trigger.event.options.trim().is_empty()
-                && resolve_event_sound_path(
-                    &app.game_configurations,
-                    &asset.path,
-                    &trigger.event.options,
-                )
-                .is_some()
-        });
-        if !has_playable_sound {
-            return;
+        if !self.backend_initialized {
+            let sound_ids = &app.settings.sound_event_ids;
+            let has_playable_sound = triggers.iter().any(|trigger| {
+                sound_ids.contains(&trigger.event.event_id)
+                    && !trigger.event.options.trim().is_empty()
+                    && resolve_event_sound_path(
+                        &app.game_configurations,
+                        &asset.path,
+                        &trigger.event.options,
+                    )
+                    .is_some()
+            });
+            if !has_playable_sound {
+                return;
+            }
         }
         self.ensure_backend(&settings);
         self.sync_bank(app, asset);
