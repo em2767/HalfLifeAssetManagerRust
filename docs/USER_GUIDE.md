@@ -30,12 +30,12 @@ is used, with the Windows Advanced Rasterization Platform (WARP) as fallback.
 
 The release artifacts are produced by `distribution/build-linux.sh` into `dist/linux/`:
 
-- `hlam_1.0.0_amd64.deb` - Debian package (FHS layout, desktop entry and icon).
+- `hlam_1.0.2_amd64.deb` - Debian package (FHS layout, desktop entry and icon).
 - `hlam-linux-x86_64.tar.gz` - portable archive.
 - `hlam-linux-x86_64.AppImage` - optional single-file bundle (requires `appimagetool` at
   packaging time).
 
-Install the `.deb` with your package manager (`sudo apt install ./hlam_1.0.0_amd64.deb`).
+Install the `.deb` with your package manager (`sudo apt install ./hlam_1.0.2_amd64.deb`).
 The binary uses Vulkan (lavapipe/llvmpipe is used when no hardware Vulkan driver is present).
 Runtime libraries loaded dynamically are the standard desktop set (`libvulkan1`,
 `libxkbcommon0`, `libwayland-client0`, `libX11-6`).

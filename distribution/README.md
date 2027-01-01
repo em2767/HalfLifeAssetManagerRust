@@ -38,7 +38,7 @@ GUI subsystem and the CLI is a console binary.
 
 Outputs in `dist/linux/`:
 
-- `hlam_1.0.1_amd64.deb` - Debian package (FHS layout, `.desktop`, icon, `/usr/bin/hlam` and `/usr/bin/hlam-cli`)
+- `hlam_1.0.2_amd64.deb` - Debian package (FHS layout, `.desktop`, icon, `/usr/bin/hlam` and `/usr/bin/hlam-cli`)
 - `hlam-linux-x86_64.tar.gz` - portable archive (includes `hlam-cli`)
 - `hlam-linux-x86_64.AppImage` - optional AppImage (needs `appimagetool`; includes `hlam-cli`)
 - `hlam.bundle.json` - bundle receipt (SHA-256/byte size for the repacked artifacts)

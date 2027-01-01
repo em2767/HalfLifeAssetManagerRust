@@ -123,7 +123,7 @@ jobs:
           cp dist/hlam-windows/hlam-windows-x86_64.zip \
             dist/hlam-windows/hlam-windows-x86_64-setup.exe \
             dist/hlam-linux/hlam-linux-x86_64.tar.gz \
-            dist/hlam-linux/hlam_1.0.1_amd64.deb \
+            dist/hlam-linux/hlam_1.0.2_amd64.deb \
             dist/hlam-linux/hlam-linux-x86_64.AppImage \
             release-assets/
           cp dist/hlam-windows/hlam.bundle.json release-assets/hlam-windows.bundle.json
@@ -132,7 +132,7 @@ jobs:
             hlam-windows-x86_64.zip \
             hlam-windows-x86_64-setup.exe \
             hlam-linux-x86_64.tar.gz \
-            hlam_1.0.1_amd64.deb \
+            hlam_1.0.2_amd64.deb \
             hlam-linux-x86_64.AppImage \
             hlam-windows.bundle.json \
             hlam-linux.bundle.json > SHA256SUMS.txt)

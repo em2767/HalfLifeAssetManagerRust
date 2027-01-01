@@ -1,8 +1,8 @@
-# Half-Life Asset Manager 1.0.1 (Rust + Rune rewrite) - Release Notes
+# Half-Life Asset Manager 1.0.2 (Rust + Rune rewrite) - Release Notes
 
 Half-Life Asset Manager (HLAM) is a viewer and editor for Half-Life 1 StudioModel (`.mdl`)
-files. This 1.0.1 patch release builds on the 1.0.0 Rust + Rune rewrite and adds live
-sequence event audio playback in the UI.
+files. This 1.0.2 release builds on the 1.0.1 patch release and adds timeline transport and
+speed controls, in-place refresh, and a full Bones transform editor.
 
 ## Downloads
 
@@ -10,7 +10,7 @@ sequence event audio playback in the UI.
   - `hlam-windows-x86_64-setup.exe` - per-user self-extracting installer
   - `hlam-windows-x86_64.zip` - portable archive
 - **Linux x86_64**
-  - `hlam_1.0.1_amd64.deb` - Debian package with desktop entry and icon
+  - `hlam_1.0.2_amd64.deb` - Debian package with desktop entry and icon
   - `hlam-linux-x86_64.tar.gz` - portable archive
   - `hlam-linux-x86_64.AppImage` - single-file bundle
 
@@ -20,16 +20,35 @@ side by side. Verify downloads against the combined `SHA256SUMS.txt` and the pla
 
 ## Highlights
 
-- Sequence sound events now play during timeline playback in the UI. When a sequence plays,
-  the shell resolves event sound files from the configured game's `sound/` search paths,
-  decodes WAV/MP3 audio, and triggers events through the audio engine.
-- Audio event sound registration is keyed by event id and options string, so different sounds
-  that share an event id no longer collide in the sound bank.
-- The UI starts with the dummy audio backend and opens the cpal output device lazily on first
-  playback, falling back to the dummy backend when no usable audio output device is available
-  (for example headless runs). This avoids a Windows WASAPI crash when parallel tests or
-  headless runs initialize audio at startup.
-- Release metadata and user documentation updated for 1.0.1 and the new audio playback behavior.
+- **Timeline playback controls**:
+  - Play/pause and single-frame previous/next buttons.
+  - Skip-back/skip-forward buttons that move 6 frames at a time instead of jumping to the
+    sequence ends, using standard monochrome glyphs.
+  - Runtime loop toggle, enabled by default and independent from the sequence's saved
+    `STUDIO_LOOPING` flag.
+  - Playback speed slider and numeric field from 0x to 10x, applied to both animation and
+    event audio pitch; 0x holds the current frame.
+  - Fixed-step animation driven by the configurable tick rate in *Options > General*
+    (1-1000 Hz), which also applies to audio event timing.
+  - Removed the timeline zoom and tick-rate duplicate buttons; zoom remains wheel-driven in
+    the viewport.
+- **Refresh (F5)**: *Tools > Refresh* now reloads the active model from disk, keeping the tab,
+  camera and display settings while resetting the undo history. If the asset has unsaved edits
+  it prompts to Save, Discard or Cancel first.
+- **Bones panel**:
+  - Fields are pre-filled from the selected bone: name, flags, parent and all six bone axes.
+  - Flags show the raw hex value plus decoded `Normals`, `Vertices`, `BBox` and `Chrome` bits.
+  - Parent names are resolved in the selection summary, and a parent dropdown chooses any bone
+    by name (with self-parent and cycle validation).
+  - Per-axis sliders for Position, Rotation and Rotation Scale (plus Position Scale in the
+    advanced toggle), two sliders per row, with exact numeric fields, live viewport preview and
+    a single undo entry per drag.
+  - A per-slider Reset button restores that axis to the value in the loaded/saved file
+    (disabled when already at the original value); controller-linked axes show a `cN` badge.
+- **UI cleanup**:
+  - Removed the bottom status bar; user-facing feedback is logged to the Messages panel and
+    `HLAM-Log.txt`.
+  - Selection and diagnostics messages were removed from the status channel.
 
 ## Known limitations
 
