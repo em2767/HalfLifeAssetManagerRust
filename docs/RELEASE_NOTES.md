@@ -25,8 +25,10 @@ side by side. Verify downloads against the combined `SHA256SUMS.txt` and the pla
   decodes WAV/MP3 audio, and triggers events through the audio engine.
 - Audio event sound registration is keyed by event id and options string, so different sounds
   that share an event id no longer collide in the sound bank.
-- The UI falls back to the dummy audio backend when no usable audio output device is available
-  (for example headless runs), and logs the active audio backend on startup.
+- The UI starts with the dummy audio backend and opens the cpal output device lazily on first
+  playback, falling back to the dummy backend when no usable audio output device is available
+  (for example headless runs). This avoids a Windows WASAPI crash when parallel tests or
+  headless runs initialize audio at startup.
 - Release metadata and user documentation updated for 1.0.1 and the new audio playback behavior.
 
 ## Known limitations

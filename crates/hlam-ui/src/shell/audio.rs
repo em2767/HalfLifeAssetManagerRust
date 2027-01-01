@@ -120,6 +120,8 @@ type SoundBankKey = (AssetId, Vec<i32>, Vec<(i32, String)>);
 /// Audio engine plus the sequence tracker that feeds it from the UI poll.
 pub struct ShellAudio {
     pub engine: AudioEngine,
+    /// False while the placeholder dummy backend has not tried to open an output device yet.
+    backend_initialized: bool,
     tracker: SequenceAudioTracker,
     asset: Option<AssetId>,
     loaded_key: Option<SoundBankKey>,
@@ -132,23 +134,42 @@ impl Default for ShellAudio {
 }
 
 impl ShellAudio {
-    /// Creates the engine with the real cpal backend, or the dummy backend when no audio output
-    /// device is available (for example headless runs).
+    /// Starts with the dummy backend and opens the real cpal output device lazily when a sound is
+    /// first played. Creating cpal streams from several threads (for example parallel tests or
+    /// headless runs without an audio endpoint) can crash inside WASAPI's process-wide COM
+    /// enumerator, so startup must not touch the audio device.
     pub fn new() -> Self {
-        let engine = match CpalBackend::try_new() {
-            Ok(backend) => AudioEngine::new(backend),
-            Err(_) => AudioEngine::dummy(),
-        };
-        Self::with_engine(engine)
-    }
-
-    /// Creates the state around a caller-provided engine (tests).
-    pub fn with_engine(engine: AudioEngine) -> Self {
         Self {
-            engine,
+            engine: AudioEngine::dummy(),
+            backend_initialized: false,
             tracker: SequenceAudioTracker::default(),
             asset: None,
             loaded_key: None,
+        }
+    }
+
+    /// Creates the state around a caller-provided engine (tests).
+    #[cfg(test)]
+    pub fn with_engine(engine: AudioEngine) -> Self {
+        Self {
+            engine,
+            backend_initialized: true,
+            tracker: SequenceAudioTracker::default(),
+            asset: None,
+            loaded_key: None,
+        }
+    }
+
+    /// Replaces the placeholder dummy engine with the real cpal backend on first playback.
+    fn ensure_backend(&mut self, settings: &AudioSettings) {
+        if self.backend_initialized {
+            return;
+        }
+        self.backend_initialized = true;
+        if let Ok(backend) = CpalBackend::try_new() {
+            self.engine = AudioEngine::new(backend);
+            self.engine.update_settings(settings.clone());
+            self.loaded_key = None;
         }
     }
 
@@ -179,7 +200,7 @@ impl ShellAudio {
     pub fn drive(&mut self, app: &AppState) {
         let settings = audio_settings(&app.settings);
         if *self.engine.settings() != settings {
-            self.engine.update_settings(settings);
+            self.engine.update_settings(settings.clone());
         }
         let Some(asset) = app.active_asset() else {
             self.tracker.reset();
@@ -190,7 +211,6 @@ impl ShellAudio {
             self.asset = Some(asset.id);
             self.tracker.reset();
         }
-        self.sync_bank(app, asset);
         let Some(sequence) = asset
             .editable
             .sequences
@@ -210,6 +230,11 @@ impl ShellAudio {
             asset.entity.frame,
             asset.entity.looping,
         );
+        if triggers.is_empty() || !self.engine.audible() {
+            return;
+        }
+        self.ensure_backend(&settings);
+        self.sync_bank(app, asset);
         let rate = sequence.fps * asset.entity.frame_rate;
         let framerate_scale = if rate > 0.0 { rate / 30.0 } else { 1.0 };
         for trigger in triggers {
