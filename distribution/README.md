@@ -10,6 +10,10 @@ Then point `RUNE_BIN` at `target/rune-cli/bin/rune.exe` (Windows) or
 `target/rune-cli/bin/rune` (Linux). Metadata (name, id, version, icon, category, copyright)
 lives in `rune.toml`.
 
+The GitHub Release workflow refuses a `v*` tag if a GitHub Release already exists for it,
+or if the tag version does not exactly match `Cargo.toml` and `rune.toml`. To publish again,
+bump the version in all three places and push a new tag.
+
 ## Windows (`distribution/build-windows.ps1`)
 
     $env:RUNE_BIN = "<repo>/target/rune-cli/bin/rune.exe"
